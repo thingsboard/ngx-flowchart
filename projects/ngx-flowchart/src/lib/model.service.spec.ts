@@ -122,7 +122,7 @@ describe('FcModelService', () => {
     const [a] = model.nodes;
     a.name = '<img src="x">';
     service.nodes.getHtmlElement('a').appendChild(document.createElement('div'));
-    const dragging = new FcNodeDraggingService(service, fn => fn(), false, 'shadow');
+    const dragging = new FcNodeDraggingService(service, fn => fn(), fn => fn(), false, 'shadow');
     dragging.dragstart({
       target: service.nodes.getHtmlElement('a'), clientX: 0, clientY: 0,
       dataTransfer: { setData: () => {}, setDragImage: () => {} }

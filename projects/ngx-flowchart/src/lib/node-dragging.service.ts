@@ -29,17 +29,20 @@ export class FcNodeDraggingService {
   private readonly automaticResize: boolean;
   private readonly dragAnimation: string;
   private readonly applyFunction: <T>(fn: (...args: any[]) => T) => T;
+  private readonly renderFunction: <T>(fn: (...args: any[]) => T) => T;
   private readonly scrollParent: HTMLElement;
   private lastScrollLeft = 0;
   private lastScrollTop = 0;
 
   constructor(modelService: FcModelService,
               applyFunction: <T>(fn: (...args: any[]) => T) => T,
+              renderFunction: <T>(fn: (...args: any[]) => T) => T,
               automaticResize: boolean, dragAnimation: string) {
     this.modelService = modelService;
     this.automaticResize = automaticResize;
     this.dragAnimation = dragAnimation;
     this.applyFunction = applyFunction;
+    this.renderFunction = renderFunction;
     this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
   }
 
@@ -306,7 +309,7 @@ export class FcNodeDraggingService {
     this.compensateScrollDrift();
     if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
       if (this.nodeDraggingScope.draggedNodes.length) {
-        return this.applyFunction(() => {
+        return this.renderFunction(() => {
           for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
             const draggedNode = this.nodeDraggingScope.draggedNodes[i];
             const dragOffset = this.dragOffsets[i];

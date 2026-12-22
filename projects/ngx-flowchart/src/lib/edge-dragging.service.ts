@@ -27,6 +27,7 @@ export class FcEdgeDraggingService {
   private readonly model: FcModel;
   private readonly isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean;
   private readonly applyFunction: <T>(fn: (...args: any[]) => T) => T;
+  private readonly renderFunction: <T>(fn: (...args: any[]) => T) => T;
   private readonly dragAnimation: string;
   private readonly edgeStyle: string;
 
@@ -36,6 +37,7 @@ export class FcEdgeDraggingService {
               model: FcModel,
               isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean,
               applyFunction: <T>(fn: (...args: any[]) => T) => T,
+              renderFunction: <T>(fn: (...args: any[]) => T) => T,
               dragAnimation: string,
               edgeStyle: string) {
     this.modelValidation = modelValidation;
@@ -44,6 +46,7 @@ export class FcEdgeDraggingService {
     this.model = model;
     this.isValidEdgeCallback = isValidEdgeCallback || (() => true);
     this.applyFunction = applyFunction;
+    this.renderFunction = renderFunction;
     this.dragAnimation = dragAnimation;
     this.edgeStyle = edgeStyle;
   }
@@ -140,7 +143,7 @@ export class FcEdgeDraggingService {
         this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
 
       } else if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
-        return this.applyFunction(() => {
+        return this.renderFunction(() => {
           if (this.destinationHtmlElement !== null) {
             this.destinationHtmlElement.style.display = this.oldDisplayStyle;
           }

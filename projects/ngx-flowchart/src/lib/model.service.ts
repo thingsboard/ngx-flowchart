@@ -349,7 +349,8 @@ export class FcModelService {
               edgeRemovedCallback: (edge: FcEdge) => void,
               canvasHtmlElement: HTMLElement,
               svgHtmlElement: SVGElement,
-              noteRemovedCallback?: (note: FcNote) => void) {
+              noteRemovedCallback?: (note: FcNote) => void,
+              applyFunction: <T>(fn: (...args: any[]) => T) => T = fn => fn()) {
 
     this.modelValidation = modelValidation;
     this.model = model;
@@ -374,7 +375,7 @@ export class FcModelService {
 
     this.debouncerSubscription = this.debouncer
       .pipe(debounceTime(100))
-      .subscribe(() => this.modelChanged.emit());
+      .subscribe(() => applyFunction(() => this.modelChanged.emit()));
   }
 
   public notifyModelChanged() {

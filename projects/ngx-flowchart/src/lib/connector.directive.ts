@@ -66,14 +66,6 @@ export class FcConnectorDirective implements OnInit, OnChanges {
     element.classList.toggle(FlowchartConstants.hoverClass, this.connector === this.mouseOverConnector);
   }
 
-  @HostListener('dragover', ['$event'])
-  dragover(_event: Event | any) {
-    // Skip - conflict with magnet
-    /* if (this.modelservice.isEditable()) {
-      return this.callbacks.edgeDragoverConnector(event, this.connector);
-    }*/
-  }
-
   @HostListener('drop', ['$event'])
   drop(event: Event | any) {
     if (this.modelservice.isEditable()) {

@@ -45,6 +45,8 @@ export class FcNoteDraggingService {
   private readonly modelService: FcModelService;
   private readonly automaticResize: boolean;
   private readonly applyFunction: <T>(fn: (...args: any[]) => T) => T;
+  private readonly renderFunction: <T>(fn: (...args: any[]) => T) => T;
+  private readonly runOutsideFunction: <T>(fn: (...args: any[]) => T) => T;
   private readonly scrollParent: HTMLElement;
 
   private state: NoteDraggingState = {
@@ -68,10 +70,14 @@ export class FcNoteDraggingService {
 
   constructor(modelService: FcModelService,
               applyFunction: <T>(fn: (...args: any[]) => T) => T,
+              renderFunction: <T>(fn: (...args: any[]) => T) => T,
+              runOutsideFunction: <T>(fn: (...args: any[]) => T) => T,
               automaticResize: boolean) {
     this.modelService = modelService;
     this.automaticResize = automaticResize;
     this.applyFunction = applyFunction;
+    this.renderFunction = renderFunction;
+    this.runOutsideFunction = runOutsideFunction;
     this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
 
     this.onMouseMove = this.mousemove.bind(this);
@@ -155,7 +161,11 @@ export class FcNoteDraggingService {
       startHeight: 0
     };
 
-    document.addEventListener('mousemove', this.onMouseMove);
+    this.listen();
+  }
+
+  private listen() {
+    this.runOutsideFunction(() => document.addEventListener('mousemove', this.onMouseMove));
     document.addEventListener('mouseup', this.onMouseUp);
   }
 
@@ -230,8 +240,7 @@ export class FcNoteDraggingService {
       startHeight: note.height
     };
 
-    document.addEventListener('mousemove', this.onMouseMove);
-    document.addEventListener('mouseup', this.onMouseUp);
+    this.listen();
   }
 
   private mousemove(event: MouseEvent) {
@@ -242,13 +251,13 @@ export class FcNoteDraggingService {
         // Threshold crossed — commit selection and switch to Move.
         // Offsets are computed from this event so the note starts tracking
         // from its current canvas position without any visual jump.
-        this.applyFunction(() => this.commitMove(event));
+        this.applyFunction(() => this.renderFunction(() => this.commitMove(event)));
       }
       return;
     }
 
     this.updateScroll(event);
-    this.applyFunction(() => {
+    this.renderFunction(() => {
       const dx = event.clientX - this.state.startMouseX;
       const dy = event.clientY - this.state.startMouseY;
 
@@ -320,7 +329,7 @@ export class FcNoteDraggingService {
   private mouseup(_event: MouseEvent) {
     this.destroy();
 
-    this.applyFunction(() => {
+    this.applyFunction(() => this.renderFunction(() => {
       if (this.state.mode !== NoteDragMode.Pending) {
         this.modelService.notifyModelChanged();
       }
@@ -331,6 +340,6 @@ export class FcNoteDraggingService {
       this.state.nodes = [];
       this.state.nodeOffsets = [];
       this.state.resizeNote = null;
-    });
+    }));
   }
 }

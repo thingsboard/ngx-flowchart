@@ -119,6 +119,8 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
 
   private readonly mousemoveListener = (event: MouseEvent) => this.mousemove(event);
 
+  private readonly dragoverListener = (event: DragEvent) => this.dragover(event);
+
   constructor(private elementRef: ElementRef<HTMLElement>,
               private differs: IterableDiffers,
               private modelValidation: FcModelValidationService,
@@ -129,7 +131,7 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     this.arrowDefIdSelected = this.arrowDefId + '-selected';
     this.detectChangesSubscription = this.detectChangesSubject
       .pipe(debounceTime(50))
-      .subscribe(() => this.cd.detectChanges());
+      .subscribe(() => this.zone.run(() => this.cd.detectChanges()));
   }
 
   ngOnInit() {
@@ -154,24 +156,33 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
 
     const element = this.elementRef.nativeElement;
 
+    const applyFunction = this.zone.run.bind(this.zone);
+    // Repaints only the canvas. Dragging fires far too often to check the whole application.
+    const renderFunction = <T>(fn: (...args: any[]) => T): T => {
+      const result = fn();
+      this.cd.detectChanges();
+      return result;
+    };
+
     this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged,
       this.detectChangesSubject, this.selectedObjects,
       this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved,
-      this.userCallbacks.edgeRemoved, element, element.querySelector('svg'), this.userCallbacks.noteRemoved);
+      this.userCallbacks.edgeRemoved, element, element.querySelector('svg'), this.userCallbacks.noteRemoved,
+      applyFunction);
 
     if (this.dropTargetId) {
       this.modelService.dropTargetId = this.dropTargetId;
     }
 
-    const applyFunction = this.zone.run.bind(this.zone);
 
-    this.nodeDraggingService = new FcNodeDraggingService(this.modelService, applyFunction,
+    this.nodeDraggingService = new FcNodeDraggingService(this.modelService, applyFunction, renderFunction,
           this.automaticResize, this.dragAnimation);
 
-    this.noteDraggingService = new FcNoteDraggingService(this.modelService, applyFunction, this.automaticResize);
+    this.noteDraggingService = new FcNoteDraggingService(this.modelService, applyFunction, renderFunction,
+      fn => this.zone.runOutsideAngular(fn), this.automaticResize);
 
     this.edgeDraggingService = new FcEdgeDraggingService(this.modelValidation, this.edgeDrawingService, this.modelService,
-      this.model, this.userCallbacks.isValidEdge || null, applyFunction,
+      this.model, this.userCallbacks.isValidEdge || null, applyFunction, renderFunction,
       this.dragAnimation, this.edgeStyle);
 
     this.mouseoverService = new FcMouseOverService(applyFunction);
@@ -198,15 +209,19 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
         event.preventDefault();
       }
     };
-    // The handler only moves the selection rectangle in the DOM, so it must not trigger
-    // change detection in the whole application on every mouse move.
-    this.zone.runOutsideAngular(() => element.addEventListener('mousemove', this.mousemoveListener));
+    // These events fire continuously, and their handlers repaint what they change themselves,
+    // so they must not trigger change detection in the whole application.
+    this.zone.runOutsideAngular(() => {
+      element.addEventListener('mousemove', this.mousemoveListener);
+      element.addEventListener('dragover', this.dragoverListener);
+    });
 
     this.adjustCanvasSize(this.fitModelSizeByDefault);
   }
 
   ngOnDestroy() {
     this.elementRef.nativeElement.removeEventListener('mousemove', this.mousemoveListener);
+    this.elementRef.nativeElement.removeEventListener('dragover', this.dragoverListener);
     this.detectChangesSubscription.unsubscribe();
     // The services do not exist when ngOnInit rejected the inputs.
     this.modelService?.destroy();
@@ -338,7 +353,6 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     this.mouseoverService.edgeMouseLeave(event, edge);
   }
 
-  @HostListener('dragover', ['$event'])
   dragover(event: Event | any) {
     this.nodeDraggingService.dragover(event);
     this.edgeDraggingService.dragover(event);
