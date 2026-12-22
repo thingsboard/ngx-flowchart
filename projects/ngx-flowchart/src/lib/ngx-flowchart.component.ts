@@ -16,9 +16,11 @@ import {
   IterableDiffer,
   IterableDiffers,
   NgZone,
+  OnChanges,
   OnDestroy,
   OnInit,
-  Output
+  Output,
+  SimpleChanges
 } from '@angular/core';
 import {
   FcCallbacks,
@@ -50,7 +52,7 @@ import { debounceTime } from 'rxjs/operators';
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false
 })
-export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
+export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDestroy {
 
   @HostBinding('attr.class')
   get canvasClass(): string {
@@ -182,7 +184,7 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
       fn => this.zone.runOutsideAngular(fn), this.automaticResize);
 
     this.edgeDraggingService = new FcEdgeDraggingService(this.modelValidation, this.edgeDrawingService, this.modelService,
-      this.model, this.userCallbacks.isValidEdge || null, applyFunction, renderFunction,
+      this.userCallbacks.isValidEdge || null, applyFunction, renderFunction,
       this.dragAnimation, this.edgeStyle);
 
     this.mouseoverService = new FcMouseOverService(applyFunction);
@@ -217,6 +219,19 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     });
 
     this.adjustCanvasSize(this.fitModelSizeByDefault);
+  }
+
+  ngOnChanges(changes: SimpleChanges) {
+    // The first values are handled by ngOnInit, which creates the service.
+    if (!this.modelService) {
+      return;
+    }
+    if (changes['model']) {
+      this.modelService.setModel(this.model);
+    }
+    if (changes['selectedObjects']) {
+      this.modelService.selectedObjects = this.selectedObjects;
+    }
   }
 
   ngOnDestroy() {

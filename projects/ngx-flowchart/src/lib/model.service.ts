@@ -353,12 +353,11 @@ export class FcModelService {
               applyFunction: <T>(fn: (...args: any[]) => T) => T = fn => fn()) {
 
     this.modelValidation = modelValidation;
-    this.model = model;
     this.modelChanged = modelChanged;
     this.detectChangesSubject = detectChangesSubject;
     this.canvasHtmlElement = canvasHtmlElement;
     this.svgHtmlElement = svgHtmlElement;
-    this.modelValidation.validateModel(this.model);
+    this.setModel(model);
     this.selectedObjects = selectedObjects;
 
     this.dropNode = dropNode || (() => {});
@@ -392,6 +391,11 @@ export class FcModelService {
       this.detectChangesTimeout = null;
       this.detectChangesSubject.next(null);
     }, 0);
+  }
+
+  public setModel(model: FcModel) {
+    this.modelValidation.validateModel(model);
+    this.model = model;
   }
 
   public destroy() {

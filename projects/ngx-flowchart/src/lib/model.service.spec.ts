@@ -131,6 +131,16 @@ describe('FcModelService', () => {
     expect(canvas.querySelector('p').textContent).toBe(a.name);
   });
 
+  it('works on a replaced model and keeps the old one when the new one is invalid', () => {
+    const replacement: FcModel = { nodes: [{ id: 'c', name: 'c', x: 0, y: 0, connectors: [] }], edges: [] };
+    service.setModel(replacement);
+    service.nodes.delete(replacement.nodes[0]);
+    expect(replacement.nodes).toEqual([]);
+    expect(model.nodes).toHaveLength(2);
+    expect(() => service.setModel({ nodes: [], edges: [{ source: 'x', destination: 'y' }] })).toThrow('Source not valid.');
+    expect(service.model).toBe(replacement);
+  });
+
   it('merges change detection requests into one', () => {
     const detected = vi.fn();
     changes.subscribe(detected);

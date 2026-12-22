@@ -24,7 +24,6 @@ export class FcEdgeDraggingService {
   private readonly modelValidation: FcModelValidationService;
   private readonly edgeDrawingService: FcEdgeDrawingService;
   private readonly modelService: FcModelService;
-  private readonly model: FcModel;
   private readonly isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean;
   private readonly applyFunction: <T>(fn: (...args: any[]) => T) => T;
   private readonly renderFunction: <T>(fn: (...args: any[]) => T) => T;
@@ -34,7 +33,6 @@ export class FcEdgeDraggingService {
   constructor(modelValidation: FcModelValidationService,
               edgeDrawingService: FcEdgeDrawingService,
               modelService: FcModelService,
-              model: FcModel,
               isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean,
               applyFunction: <T>(fn: (...args: any[]) => T) => T,
               renderFunction: <T>(fn: (...args: any[]) => T) => T,
@@ -43,12 +41,15 @@ export class FcEdgeDraggingService {
     this.modelValidation = modelValidation;
     this.edgeDrawingService = edgeDrawingService;
     this.modelService = modelService;
-    this.model = model;
     this.isValidEdgeCallback = isValidEdgeCallback || (() => true);
     this.applyFunction = applyFunction;
     this.renderFunction = renderFunction;
     this.dragAnimation = dragAnimation;
     this.edgeStyle = edgeStyle;
+  }
+
+  private get model(): FcModel {
+    return this.modelService.model;
   }
 
   public dragstart(event: Event | any, connector: FcConnector) {
