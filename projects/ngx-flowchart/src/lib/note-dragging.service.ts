@@ -312,9 +312,13 @@ export class FcNoteDraggingService {
     });
   }
 
-  private mouseup(_event: MouseEvent) {
+  public destroy() {
     document.removeEventListener('mousemove', this.onMouseMove);
     document.removeEventListener('mouseup', this.onMouseUp);
+  }
+
+  private mouseup(_event: MouseEvent) {
+    this.destroy();
 
     this.applyFunction(() => {
       if (this.state.mode !== NoteDragMode.Pending) {

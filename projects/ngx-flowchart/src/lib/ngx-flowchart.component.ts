@@ -40,7 +40,7 @@ import { FcEdgeDrawingService } from './edge-drawing.service';
 import { FcEdgeDraggingService } from './edge-dragging.service';
 import { FcMouseOverService } from './mouseover.service';
 import { FcRectangleSelectService } from './rectangleselect.service';
-import { Subject } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 
 @Component({
@@ -115,6 +115,8 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
 
   private readonly detectChangesSubject = new Subject<any>();
 
+  private readonly detectChangesSubscription: Subscription;
+
   private readonly mousemoveListener = (event: MouseEvent) => this.mousemove(event);
 
   constructor(private elementRef: ElementRef<HTMLElement>,
@@ -125,7 +127,7 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
               private zone: NgZone) {
     this.arrowDefId = 'arrow-' + Math.random();
     this.arrowDefIdSelected = this.arrowDefId + '-selected';
-    this.detectChangesSubject
+    this.detectChangesSubscription = this.detectChangesSubject
       .pipe(debounceTime(50))
       .subscribe(() => this.cd.detectChanges());
   }
@@ -205,6 +207,12 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
 
   ngOnDestroy() {
     this.elementRef.nativeElement.removeEventListener('mousemove', this.mousemoveListener);
+    this.detectChangesSubscription.unsubscribe();
+    // The services do not exist when ngOnInit rejected the inputs.
+    this.modelService?.destroy();
+    this.nodeDraggingService?.destroy();
+    this.noteDraggingService?.destroy();
+    this.rectangleSelectService?.destroy();
   }
 
   ngDoCheck(): void {

@@ -117,10 +117,7 @@ export class FcNodeDraggingService {
     }
     const originalEvent: Event | any = (event as any).originalEvent || event;
     if (this.modelService.isDropSource()) {
-      if (nodeDropScope.dropElement) {
-        nodeDropScope.dropElement.parentNode.removeChild(nodeDropScope.dropElement);
-        nodeDropScope.dropElement = null;
-      }
+      this.removeDropElement();
       nodeDropScope.dropElement = elements[0][0].cloneNode(true) as NodeDropElement;
       const offset = $(this.modelService.canvasHtmlElement).offset();
       nodeDropScope.dropElement.offsetInfo = {
@@ -174,7 +171,8 @@ export class FcNodeDraggingService {
         const shadowElement = $(`<div style="position: absolute; opacity: 0.7; ` +
                                 `top: ${this.getYCoordinate(dragOffset.y + event.clientY)}px; ` +
                                 `left: ${this.getXCoordinate(dragOffset.x + event.clientX)}px; ">` +
-                                `<div class="innerNode"><p style="padding: 0 15px;">${draggedNode.name}</p> </div></div>`);
+                                `<div class="innerNode"><p style="padding: 0 15px;"></p> </div></div>`);
+        shadowElement.find('p').text(draggedNode.name);
         const targetInnerNode = $(this.draggedElements[i]).children()[0];
         shadowElement.children()[0].style.backgroundColor = targetInnerNode.style.backgroundColor;
         this.nodeDraggingScope.shadowElements.push(shadowElement);
@@ -202,6 +200,20 @@ export class FcNodeDraggingService {
         }
         this.nodeDraggingScope.shadowDragStarted = true;
       }
+    }
+  }
+
+  public destroy() {
+    // The browser does not send dragend to a node that is already removed from the page.
+    if (this.modelService.isDropSource()) {
+      this.removeDropElement();
+    }
+  }
+
+  private removeDropElement() {
+    if (nodeDropScope.dropElement) {
+      nodeDropScope.dropElement.remove();
+      nodeDropScope.dropElement = null;
     }
   }
 
@@ -312,10 +324,7 @@ export class FcNodeDraggingService {
 
   public dragend(_event: Event | any) {
     this.applyFunction(() => {
-      if (nodeDropScope.dropElement) {
-        nodeDropScope.dropElement.parentNode.removeChild(nodeDropScope.dropElement);
-        nodeDropScope.dropElement = null;
-      }
+      this.removeDropElement();
       if (this.modelService.isDropSource()) {
         return;
       }

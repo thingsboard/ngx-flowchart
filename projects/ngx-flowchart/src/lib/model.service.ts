@@ -15,7 +15,7 @@ import {
   FcRectBox,
   FlowchartConstants
 } from './ngx-flowchart.models';
-import { Observable, of, Subject } from 'rxjs';
+import { Observable, of, Subject, Subscription } from 'rxjs';
 import { EventEmitter } from '@angular/core';
 import { debounceTime } from 'rxjs/operators';
 
@@ -329,6 +329,7 @@ export class FcModelService {
 
   private readonly modelChanged: EventEmitter<any>;
   private readonly debouncer = new Subject<any>();
+  private readonly debouncerSubscription: Subscription;
   private detectChangesTimeout: ReturnType<typeof setTimeout> = null;
 
   connectors: ConnectorsModel;
@@ -371,7 +372,7 @@ export class FcModelService {
     this.edges = new EdgesModel(this);
     this.notes = new NotesModel(this);
 
-    this.debouncer
+    this.debouncerSubscription = this.debouncer
       .pipe(debounceTime(100))
       .subscribe(() => this.modelChanged.emit());
   }
@@ -390,6 +391,12 @@ export class FcModelService {
       this.detectChangesTimeout = null;
       this.detectChangesSubject.next(null);
     }, 0);
+  }
+
+  public destroy() {
+    clearTimeout(this.detectChangesTimeout);
+    this.detectChangesTimeout = null;
+    this.debouncerSubscription.unsubscribe();
   }
 
   public selectObject(object: any) {
@@ -520,6 +527,7 @@ export class FcModelService {
   public getNodeAtPoint(x: number, y: number): FcNode {
     for (const node of this.model.nodes) {
       const element = this.nodes.getHtmlElement(node.id);
+      if (!element) { continue; }
       const nodeElementBox = element.getBoundingClientRect();
       if (x >= nodeElementBox.left && x <= nodeElementBox.right
         && y >= nodeElementBox.top && y <= nodeElementBox.bottom) {
@@ -531,7 +539,7 @@ export class FcModelService {
 
   public getEdgeAtPoint(x: number, y: number): FcEdge {
     const element = document.elementFromPoint(x, y);
-    const id = element.id;
+    const id = element?.id;
     let edgeIndex = -1;
     if (id) {
       if (id.startsWith('fc-edge-path-')) {
@@ -549,6 +557,7 @@ export class FcModelService {
   public selectAllInRect(rectBox: FcRectBox) {
     this.model.nodes.forEach((value) => {
       const element = this.nodes.getHtmlElement(value.id);
+      if (!element) { return; }
       const nodeElementBox = element.getBoundingClientRect();
       if (!value.readonly) {
         const x = nodeElementBox.left + nodeElementBox.width / 2;

@@ -28,6 +28,8 @@ export class FcRectangleSelectService {
   private readonly $scrollParent: JQuery<HTMLElement>;
   private readonly applyFunction: <T>(fn: (...args: any[]) => T) => T;
 
+  private readonly onDocumentMouseUp = (e: MouseEvent) => this.mouseup(e);
+
   constructor(modelService: FcModelService,
               selectElement: HTMLElement,
               applyFunction: <T>(fn: (...args: any[]) => T) => T) {
@@ -48,6 +50,8 @@ export class FcRectangleSelectService {
       this.selectRect.x2 = this.selectRect.x1;
       this.selectRect.y2 = this.selectRect.y1;
       this.updateSelectRect();
+      // The button may be released outside the canvas, where its own handler does not fire.
+      document.addEventListener('mouseup', this.onDocumentMouseUp, true);
     }
   }
 
@@ -89,12 +93,16 @@ export class FcRectangleSelectService {
   }
 
   public mouseup(e: MouseEvent) {
-    if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
-      && !this.selectElement.hidden) {
+    if (e.button === 0 && !this.selectElement.hidden) {
+      document.removeEventListener('mouseup', this.onDocumentMouseUp, true);
       const rectBox = this.selectElement.getBoundingClientRect() as FcRectBox;
       this.selectElement.hidden = true;
       this.selectObjects(rectBox);
     }
+  }
+
+  public destroy() {
+    document.removeEventListener('mouseup', this.onDocumentMouseUp, true);
   }
 
   private updateSelectRect() {

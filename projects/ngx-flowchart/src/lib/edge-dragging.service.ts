@@ -102,9 +102,9 @@ export class FcEdgeDraggingService {
     }
     if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
       if (this.edgeDragging.gElement === undefined) {
-        this.edgeDragging.gElement = $(document.querySelectorAll('.shadow-svg-class'));
-        this.edgeDragging.pathElement = $(document.querySelectorAll('.shadow-svg-class')).find('path');
-        this.edgeDragging.circleElement = $(document.querySelectorAll('.shadow-svg-class')).find('circle');
+        this.edgeDragging.gElement = $(canvas.querySelectorAll('.shadow-svg-class'));
+        this.edgeDragging.pathElement = this.edgeDragging.gElement.find('path');
+        this.edgeDragging.circleElement = this.edgeDragging.gElement.find('circle');
       }
 
       this.edgeDragging.gElement.css('display', 'block');
