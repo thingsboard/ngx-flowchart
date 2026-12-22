@@ -639,10 +639,12 @@ declare class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDes
     private readonly detectChangesSubscription;
     private readonly mousemoveListener;
     private readonly dragoverListener;
+    private renderFrame;
     constructor(elementRef: ElementRef<HTMLElement>, differs: IterableDiffers, modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, cd: ChangeDetectorRef, zone: NgZone);
     ngOnInit(): void;
     ngOnChanges(changes: SimpleChanges): void;
     ngOnDestroy(): void;
+    private scheduleRender;
     ngDoCheck(): void;
     getEdgeDAttribute(edge: FcEdge): string;
     getEdgeLabelPosition(edge: FcEdge): FcPoint;
