@@ -5,6 +5,8 @@ overrides:
   "@angular/build>semver": 7.8.6
   "@angular/cli>semver": 7.8.6
   "@angular-eslint/schematics>semver": 7.8.6
+  # Only Angular's unit-test builder needs Vitest 3, and this workspace runs Vitest directly.
+  "@angular/build>vitest:peer": "5"
 
 # These packages work from prebuilt binaries, so their install scripts are not needed.
 allowBuilds:

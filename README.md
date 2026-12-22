@@ -51,6 +51,12 @@ Lint the library sources and templates:
 pnpm lint
 ```
 
+Run the unit tests:
+
+```bash
+pnpm test
+```
+
 Every first-party source file carries the licence header from
 [license-header.txt](license-header.txt). `pnpm build` verifies this before building
 and fails if a file is missing it; `pnpm license:format` stamps the header onto new

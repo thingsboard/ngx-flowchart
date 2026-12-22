@@ -18,7 +18,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SOURCE_DIRS = ['projects', 'scripts', 'src'];
-const SOURCE_FILES = ['eslint.config.mjs'];
+const SOURCE_FILES = ['eslint.config.mjs', 'vitest.config.mjs'];
 
 const FORMATS = {
   '.mjs': lines => ['///', ...lines.map(line => `/// ${line}`), '///'],
