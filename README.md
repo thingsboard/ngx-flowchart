@@ -69,8 +69,7 @@ pnpm license:format
 
 The same header is stamped as a banner onto the built `fesm2022/ngx-flowchart.mjs` and
 `index.d.ts` after every build, so the notice travels with the artifact that
-`release/x.y.z` branches publish. `pnpm license:banner:check` verifies it without
-rebuilding.
+`release/x.y.z` branches publish.
 
 ## Releases
 

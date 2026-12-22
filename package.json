@@ -11,8 +11,7 @@
     "lint": "ng lint",
     "test": "vitest run",
     "license:check": "node scripts/license.mjs check",
-    "license:format": "node scripts/license.mjs format",
-    "license:banner:check": "node scripts/license-banner.mjs --check"
+    "license:format": "node scripts/license.mjs format"
   },
   "private": true,
   "packageManager": "pnpm@12.30.1",
