@@ -2234,10 +2234,11 @@ class NgxFlowchartComponent {
         this.userNoteCallbacks = this.userCallbacks.noteCallbacks || {};
         const element = this.elementRef.nativeElement;
         const applyFunction = this.zone.run.bind(this.zone);
-        // Repaints only the canvas. Dragging fires far too often to check the whole application.
+        // Applies a change at once, but repaints only the canvas and at most once per frame:
+        // dragging fires more often than the browser can paint.
         const renderFunction = (fn) => {
             const result = fn();
-            this.cd.detectChanges();
+            this.scheduleRender();
             return result;
         };
         this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged, this.detectChangesSubject, this.selectedObjects, this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved, this.userCallbacks.edgeRemoved, element, element.querySelector('svg'), this.userCallbacks.noteRemoved, applyFunction);
@@ -2292,11 +2293,25 @@ class NgxFlowchartComponent {
         this.elementRef.nativeElement.removeEventListener('mousemove', this.mousemoveListener);
         this.elementRef.nativeElement.removeEventListener('dragover', this.dragoverListener);
         this.detectChangesSubscription.unsubscribe();
+        if (this.renderFrame !== undefined) {
+            cancelAnimationFrame(this.renderFrame);
+        }
         // The services do not exist when ngOnInit rejected the inputs.
         this.modelService?.destroy();
         this.nodeDraggingService?.destroy();
         this.noteDraggingService?.destroy();
         this.rectangleSelectService?.destroy();
+    }
+    scheduleRender() {
+        if (this.renderFrame !== undefined) {
+            return;
+        }
+        this.zone.runOutsideAngular(() => {
+            this.renderFrame = requestAnimationFrame(() => {
+                this.renderFrame = undefined;
+                this.cd.detectChanges();
+            });
+        });
     }
     ngDoCheck() {
         if (this.model) {
