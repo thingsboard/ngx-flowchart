@@ -18,13 +18,13 @@ export class AppComponent implements AfterViewInit {
 
   flowchartConstants = FlowchartConstants;
 
-  nodeTypesFlowchartselected = [];
+  nodeTypesFlowchartselected: any[] = [];
   nodeTypesModel: FcModel = {
     nodes: [],
     edges: []
   };
 
-  flowchartselected = [];
+  flowchartselected: any[] = [];
   model: FcModel = {
     nodes: [],
     edges: [],
@@ -52,7 +52,7 @@ export class AppComponent implements AfterViewInit {
     ,
     createEdge: (_event, edge) => {
       if (!edge.label) {
-        edge.label = prompt('Enter a link label:', 'New label');
+        edge.label = prompt('Enter a link label:', 'New label') ?? undefined;
       }
       return of(edge);
     },
@@ -116,7 +116,7 @@ export class AppComponent implements AfterViewInit {
     }
   };
 
-  @ViewChild('fcCanvas', {static: true}) fcCanvas: NgxFlowchartComponent;
+  @ViewChild('fcCanvas', {static: true}) fcCanvas!: NgxFlowchartComponent;
 
   constructor() {
     this.initData();
@@ -241,7 +241,7 @@ export class AppComponent implements AfterViewInit {
         }
       ]
     );
-    this.model.notes.push(...
+    this.model.notes!.push(...
       [
         {
           id: 'note-1',
@@ -294,7 +294,7 @@ export class AppComponent implements AfterViewInit {
       height: 120,
       content
     };
-    this.model.notes.push(note);
+    this.model.notes!.push(note);
   }
 
   public addNewNode() {

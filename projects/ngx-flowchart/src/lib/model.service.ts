@@ -6,12 +6,12 @@ import { FcModelValidationService } from './modelvalidation.service';
 import {
   FcConnector,
   FcConnectorRectInfo,
-  FcCoords,
   FcEdge,
   FcItemInfo,
   FcModel,
   FcNode,
   FcNote,
+  FcPoint,
   FcRectBox,
   FlowchartConstants
 } from './ngx-flowchart.models';
@@ -58,7 +58,7 @@ class ConnectorsModel extends AbstractFcModel<FcConnector> {
     super(modelService);
   }
 
-  public getConnector(connectorId: string): FcConnector {
+  public getConnector(connectorId: string): FcConnector | undefined {
     const model = this.modelService.model;
     for (const node of model.nodes) {
       for (const connector of node.connectors) {
@@ -69,7 +69,7 @@ class ConnectorsModel extends AbstractFcModel<FcConnector> {
     }
   }
 
-  public getConnectorRectInfo(connectorId: string): FcConnectorRectInfo {
+  public getConnectorRectInfo(connectorId: string): FcConnectorRectInfo | undefined {
     return this.modelService.connectorsRectInfos[connectorId];
   }
 
@@ -78,7 +78,7 @@ class ConnectorsModel extends AbstractFcModel<FcConnector> {
     this.modelService.detectChanges();
   }
 
-  private _getCoords(connectorId: string, centered?: boolean): FcCoords {
+  private _getCoords(connectorId: string, centered?: boolean): FcPoint {
     const connectorRectInfo = this.getConnectorRectInfo(connectorId);
     const canvas = this.modelService.canvasHtmlElement;
     if (connectorRectInfo === null || connectorRectInfo === undefined || canvas === null) {
@@ -97,11 +97,11 @@ class ConnectorsModel extends AbstractFcModel<FcConnector> {
     };
   }
 
-  public getCoords(connectorId: string): FcCoords {
+  public getCoords(connectorId: string): FcPoint {
     return this._getCoords(connectorId, false);
   }
 
-  public getCenteredCoord(connectorId: string): FcCoords {
+  public getCenteredCoord(connectorId: string): FcPoint {
     return this._getCoords(connectorId, true);
   }
 }
@@ -141,7 +141,7 @@ class NodesModel extends AbstractFcModel<FcNode> {
     const connectorIds = this.getConnectorIds(node);
     for (let i = 0; i < model.edges.length; i++) {
       const edge = model.edges[i];
-      if (connectorIds.indexOf(edge.source) !== -1 || connectorIds.indexOf(edge.destination) !== -1) {
+      if (connectorIds.indexOf(edge.source!) !== -1 || connectorIds.indexOf(edge.destination!) !== -1) {
         this.modelService.edges.delete(edge);
         i--;
       }
@@ -180,7 +180,7 @@ class NodesModel extends AbstractFcModel<FcNode> {
     return node.connectors.map((connector) => connector.id);
   }
 
-  public getNodeByConnectorId(connectorId: string): FcNode {
+  public getNodeByConnectorId(connectorId: string): FcNode | null {
     const model = this.modelService.model;
     for (const node of model.nodes) {
       const connectorIds = this.getConnectorIds(node);
@@ -191,7 +191,7 @@ class NodesModel extends AbstractFcModel<FcNode> {
     return null;
   }
 
-  public getHtmlElement(nodeId: string): HTMLElement {
+  public getHtmlElement(nodeId: string): HTMLElement | undefined {
     return this.modelService.nodesHtmlElements[nodeId];
   }
 
@@ -208,12 +208,12 @@ class EdgesModel extends AbstractFcModel<FcEdge> {
     super(modelService);
   }
 
-  public sourceCoord(edge: FcEdge): FcCoords {
-    return this.modelService.connectors.getCenteredCoord(edge.source);
+  public sourceCoord(edge: FcEdge): FcPoint {
+    return this.modelService.connectors.getCenteredCoord(edge.source!);
   }
 
-  public destCoord(edge: FcEdge): FcCoords {
-    return this.modelService.connectors.getCenteredCoord(edge.destination);
+  public destCoord(edge: FcEdge): FcPoint {
+    return this.modelService.connectors.getCenteredCoord(edge.destination!);
   }
 
   public delete(edge: FcEdge) {
@@ -250,7 +250,7 @@ class EdgesModel extends AbstractFcModel<FcEdge> {
     this.modelService.notifyModelChanged();
   }
 
-  public _addEdge(event: Event, sourceConnector: FcConnector, destConnector: FcConnector, label: string) {
+  public _addEdge(event: Event, sourceConnector: FcConnector, destConnector: FcConnector, label: string | undefined) {
     this.modelService.modelValidation.validateConnector(sourceConnector);
     this.modelService.modelValidation.validateConnector(destConnector);
     const edge: FcEdge = {};
@@ -308,15 +308,15 @@ class NotesModel extends AbstractFcModel<FcNote> {
 export class FcModelService {
 
   modelValidation: FcModelValidationService;
-  model: FcModel;
+  model!: FcModel;
   private readonly detectChangesSubject: Subject<any>;
   selectedObjects: any[];
 
   connectorsRectInfos: ConnectorRectInfoMap = {};
   nodesHtmlElements: HtmlElementMap = {};
-  canvasHtmlElement: HTMLElement = null;
-  dragImage: HTMLImageElement = null;
-  svgHtmlElement: SVGElement = null;
+  canvasHtmlElement: HTMLElement;
+  dragImage: HTMLImageElement | null = null;
+  svgHtmlElement: SVGElement | null;
 
   dropNode: (event: Event, node: FcNode) => void;
   createEdge: (event: Event, edge: FcEdge) => Observable<FcEdge>;
@@ -325,12 +325,12 @@ export class FcModelService {
   edgeRemovedCallback: (edge: FcEdge) => void;
   noteRemovedCallback: (note: FcNote) => void;
 
-  dropTargetId: string;
+  dropTargetId?: string;
 
   private readonly modelChanged: EventEmitter<any>;
   private readonly debouncer = new Subject<any>();
   private readonly debouncerSubscription: Subscription;
-  private detectChangesTimeout: ReturnType<typeof setTimeout> = null;
+  private detectChangesTimeout: ReturnType<typeof setTimeout> | undefined;
 
   connectors: ConnectorsModel;
   nodes: NodesModel;
@@ -342,13 +342,13 @@ export class FcModelService {
               modelChanged: EventEmitter<any>,
               detectChangesSubject: Subject<any>,
               selectedObjects: any[],
-              dropNode: (event: Event, node: FcNode) => void,
-              createEdge: (event: Event, edge: FcEdge) => Observable<FcEdge>,
-              edgeAddedCallback: (edge: FcEdge) => void,
-              nodeRemovedCallback: (node: FcNode) => void,
-              edgeRemovedCallback: (edge: FcEdge) => void,
+              dropNode: ((event: Event, node: FcNode) => void) | undefined,
+              createEdge: ((event: Event, edge: FcEdge) => Observable<FcEdge>) | undefined,
+              edgeAddedCallback: ((edge: FcEdge) => void) | undefined,
+              nodeRemovedCallback: ((node: FcNode) => void) | undefined,
+              edgeRemovedCallback: ((edge: FcEdge) => void) | undefined,
               canvasHtmlElement: HTMLElement,
-              svgHtmlElement: SVGElement,
+              svgHtmlElement: SVGElement | null,
               noteRemovedCallback?: (note: FcNote) => void,
               applyFunction: <T>(fn: (...args: any[]) => T) => T = fn => fn()) {
 
@@ -384,11 +384,11 @@ export class FcModelService {
   public detectChanges() {
     // Every node and connector calls this while rendering, and each timer costs the
     // host application a change detection cycle, so share a single pending one.
-    if (this.detectChangesTimeout !== null) {
+    if (this.detectChangesTimeout !== undefined) {
       return;
     }
     this.detectChangesTimeout = setTimeout(() => {
-      this.detectChangesTimeout = null;
+      this.detectChangesTimeout = undefined;
       this.detectChangesSubject.next(null);
     }, 0);
   }
@@ -400,7 +400,7 @@ export class FcModelService {
 
   public destroy() {
     clearTimeout(this.detectChangesTimeout);
-    this.detectChangesTimeout = null;
+    this.detectChangesTimeout = undefined;
     this.debouncerSubscription.unsubscribe();
   }
 
@@ -478,7 +478,7 @@ export class FcModelService {
     };
   }
 
-  public getNoteAtPoint(x: number, y: number): FcNote {
+  public getNoteAtPoint(x: number, y: number): FcNote | null {
     if (!this.model.notes) { return null; }
     const canvasBox = this.canvasHtmlElement.getBoundingClientRect();
     for (const note of this.model.notes) {
@@ -529,7 +529,7 @@ export class FcModelService {
     return result;
   }
 
-  public getNodeAtPoint(x: number, y: number): FcNode {
+  public getNodeAtPoint(x: number, y: number): FcNode | null {
     for (const node of this.model.nodes) {
       const element = this.nodes.getHtmlElement(node.id);
       if (!element) { continue; }
@@ -542,7 +542,7 @@ export class FcModelService {
     return null;
   }
 
-  public getEdgeAtPoint(x: number, y: number): FcEdge {
+  public getEdgeAtPoint(x: number, y: number): FcEdge | null {
     const element = document.elementFromPoint(x, y);
     const id = element?.id;
     let edgeIndex = -1;

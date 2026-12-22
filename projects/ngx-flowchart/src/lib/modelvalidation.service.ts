@@ -64,14 +64,16 @@ export class FcModelValidationService {
       this._validateEdge(edge, nodesByConnector);
     });
     const connected = new Map<string, Set<string>>();
-    edges.forEach(({source, destination}) => {
+    edges.forEach((edge) => {
+      const source = edge.source!;
+      const destination = edge.destination!;
       if (connected.get(source)?.has(destination) || connected.get(destination)?.has(source)) {
         throw new ModelvalidationError('Duplicated edge.');
       }
       if (!connected.has(source)) {
         connected.set(source, new Set());
       }
-      connected.get(source).add(destination);
+      connected.get(source)!.add(destination);
     });
     if (fcTopSort({nodes, edges}) === null) {
       throw new ModelvalidationError('Graph has a circle.');

@@ -52,7 +52,7 @@ export class FcMouseOverService {
 }
 
 export interface MouseOverScope {
-  connector: FcConnector;
-  edge: FcEdge;
-  node: FcNode;
+  connector: FcConnector | null;
+  edge: FcEdge | null;
+  node: FcNode | null;
 }

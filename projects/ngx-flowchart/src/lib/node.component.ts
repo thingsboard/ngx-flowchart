@@ -38,31 +38,31 @@ import { FcModelService } from './model.service';
 export class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChanges {
 
   @Input()
-  callbacks: FcCallbacks;
+  callbacks!: FcCallbacks;
 
   @Input()
-  userNodeCallbacks: UserNodeCallbacks;
+  userNodeCallbacks: UserNodeCallbacks | undefined;
 
   @Input()
-  node: FcNode;
+  node!: FcNode;
 
   @Input()
-  selected: boolean;
+  selected!: boolean;
 
   @Input()
-  edit: boolean;
+  edit!: boolean;
 
   @Input()
-  underMouse: boolean;
+  underMouse!: boolean;
 
   @Input()
-  mouseOverConnector: FcConnector;
+  mouseOverConnector!: FcConnector | null;
 
   @Input()
-  modelservice: FcModelService;
+  modelservice!: FcModelService;
 
   @Input()
-  dragging: boolean;
+  dragging!: boolean;
 
   @HostBinding('attr.id')
   get nodeId(): string {
@@ -79,9 +79,9 @@ export class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChange
     return this.node.x + 'px';
   }
 
-  nodeComponent: FcNodeComponent;
+  nodeComponent!: FcNodeComponent;
 
-  @ViewChild('nodeContent', {read: ViewContainerRef, static: true}) nodeContentContainer: ViewContainerRef;
+  @ViewChild('nodeContent', {read: ViewContainerRef, static: true}) nodeContentContainer!: ViewContainerRef;
 
   constructor(@Inject(FC_NODE_COMPONENT_CONFIG) private nodeComponentConfig: FcNodeComponentConfig,
               private elementRef: ElementRef<HTMLElement>) {
@@ -201,46 +201,46 @@ export class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChange
 export abstract class FcNodeComponent implements OnInit {
 
   @Input()
-  callbacks: FcCallbacks;
+  callbacks!: FcCallbacks;
 
   @Input()
-  userNodeCallbacks: UserNodeCallbacks;
+  userNodeCallbacks!: UserNodeCallbacks;
 
   @Input()
-  node: FcNode;
+  node!: FcNode;
 
   @Input()
-  selected: boolean;
+  selected!: boolean;
 
   @Input()
-  edit: boolean;
+  edit!: boolean;
 
   @Input()
-  underMouse: boolean;
+  underMouse!: boolean;
 
   @Input()
-  mouseOverConnector: FcConnector;
+  mouseOverConnector!: FcConnector | null;
 
   @Input()
-  modelservice: FcModelService;
+  modelservice!: FcModelService;
 
   @Input()
-  dragging: boolean;
+  dragging!: boolean;
 
   flowchartConstants = FlowchartConstants;
 
-  width: number;
+  width!: number;
 
-  height: number;
+  height!: number;
 
   nodeRectInfo: FcNodeRectInfo = {
-    top: () => this.node.y,
+    top: () => this.node.y!,
 
-    left: () => this.node.x,
+    left: () => this.node.x!,
 
-    bottom: () => this.node.y + this.height,
+    bottom: () => this.node.y! + this.height,
 
-    right: () => this.node.x + this.width,
+    right: () => this.node.x! + this.width,
 
     width: () => this.width,
 

@@ -24,11 +24,11 @@ import {
 } from '@angular/core';
 import {
   FcCallbacks,
-  FcCoords,
   FcEdge,
   FcModel,
   FcNode,
   FcNote,
+  FcPoint,
   FlowchartConstants,
   UserCallbacks,
   UserNodeCallbacks,
@@ -60,31 +60,31 @@ export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDest
   }
 
   @Input()
-  model: FcModel;
+  model!: FcModel;
 
   @Input()
-  selectedObjects: any[];
+  selectedObjects!: any[];
 
   @Input()
-  edgeStyle: string;
+  edgeStyle!: string;
 
   @Input()
-  userCallbacks: UserCallbacks;
+  userCallbacks!: UserCallbacks;
 
   @Input()
-  automaticResize: boolean;
+  automaticResize!: boolean;
 
   @Input()
-  dragAnimation: string;
+  dragAnimation!: string;
 
   @Input()
-  nodeWidth: number;
+  nodeWidth!: number;
 
   @Input()
-  nodeHeight: number;
+  nodeHeight!: number;
 
   @Input()
-  dropTargetId: string;
+  dropTargetId?: string;
 
   @Output()
   modelChanged = new EventEmitter();
@@ -92,17 +92,17 @@ export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDest
   @Input({transform: booleanAttribute})
   fitModelSizeByDefault = true;
 
-  callbacks: FcCallbacks;
+  callbacks!: FcCallbacks;
 
-  userNodeCallbacks: UserNodeCallbacks;
-  userNoteCallbacks: UserNoteCallbacks;
+  userNodeCallbacks?: UserNodeCallbacks;
+  userNoteCallbacks!: UserNoteCallbacks;
 
-  modelService: FcModelService;
-  nodeDraggingService: FcNodeDraggingService;
-  noteDraggingService: FcNoteDraggingService;
-  edgeDraggingService: FcEdgeDraggingService;
-  mouseoverService: FcMouseOverService;
-  rectangleSelectService: FcRectangleSelectService;
+  modelService!: FcModelService;
+  nodeDraggingService!: FcNodeDraggingService;
+  noteDraggingService!: FcNoteDraggingService;
+  edgeDraggingService!: FcEdgeDraggingService;
+  mouseoverService!: FcMouseOverService;
+  rectangleSelectService!: FcRectangleSelectService;
 
   arrowDefId: string;
   arrowDefIdSelected: string;
@@ -147,7 +147,7 @@ export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDest
     this.automaticResize = this.automaticResize || false;
 
     for (const key of Object.keys(this.userCallbacks)) {
-      const callback = this.userCallbacks[key];
+      const callback = this.userCallbacks[key as keyof UserCallbacks];
       if (typeof callback !== 'function' && key !== 'nodeCallbacks' && key !== 'noteCallbacks') {
         throw new Error('All callbacks should be functions.');
       }
@@ -190,7 +190,7 @@ export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDest
     this.mouseoverService = new FcMouseOverService(applyFunction);
 
     this.rectangleSelectService = new FcRectangleSelectService(this.modelService,
-      element.querySelector('#select-rectangle'), applyFunction);
+      element.querySelector<HTMLElement>('#select-rectangle')!, applyFunction);
 
     this.callbacks = {
       nodeDragstart: this.nodeDraggingService.dragstart.bind(this.nodeDraggingService),
@@ -291,7 +291,7 @@ export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDest
       this.modelService.edges.destCoord(edge), this.edgeStyle);
   }
 
-  getEdgeLabelPosition(edge: FcEdge): FcCoords {
+  getEdgeLabelPosition(edge: FcEdge): FcPoint {
     return this.edgeDrawingService.getEdgeCenter(this.modelService.edges.sourceCoord(edge),
       this.modelService.edges.destCoord(edge));
   }
@@ -302,8 +302,8 @@ export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDest
     const element = this.elementRef.nativeElement;
     const padding = this.dropTargetId ? 0 : FlowchartConstants.canvasResizeThreshold;
     this.model.nodes.forEach((node) => {
-      maxX = Math.max(node.x + this.nodeWidth + padding, maxX);
-      maxY = Math.max(node.y + this.nodeHeight + padding, maxY);
+      maxX = Math.max(node.x! + this.nodeWidth + padding, maxX);
+      maxY = Math.max(node.y! + this.nodeHeight + padding, maxY);
     });
     if (this.model.notes) {
       this.model.notes.forEach((note) => {

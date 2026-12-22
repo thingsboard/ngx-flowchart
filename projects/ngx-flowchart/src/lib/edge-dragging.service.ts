@@ -3,7 +3,7 @@
 /// SPDX-License-Identifier: Apache-2.0
 ///
 import { FcModelService } from './model.service';
-import { FcConnector, FcCoords, FcEdge, FcModel, FlowchartConstants, ModelvalidationError } from './ngx-flowchart.models';
+import { FcConnector, FcEdge, FcModel, FcPoint, FlowchartConstants, ModelvalidationError } from './ngx-flowchart.models';
 import { FcEdgeDrawingService } from './edge-drawing.service';
 import { FcModelValidationService } from './modelvalidation.service';
 
@@ -16,9 +16,9 @@ export class FcEdgeDraggingService {
     shadowDragStarted: false
   };
 
-  private draggedEdgeSource: FcConnector = null;
-  private dragOffset: FcCoords = {};
-  private destinationHtmlElement: HTMLElement = null;
+  private draggedEdgeSource: FcConnector | null = null;
+  private dragOffset: FcPoint = { x: 0, y: 0 };
+  private destinationHtmlElement: HTMLElement | null = null;
   private oldDisplayStyle = '';
 
   private readonly modelValidation: FcModelValidationService;
@@ -33,7 +33,7 @@ export class FcEdgeDraggingService {
   constructor(modelValidation: FcModelValidationService,
               edgeDrawingService: FcEdgeDrawingService,
               modelService: FcModelService,
-              isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean,
+              isValidEdgeCallback: ((source: FcConnector, destination: FcConnector) => boolean) | null,
               applyFunction: <T>(fn: (...args: any[]) => T) => T,
               renderFunction: <T>(fn: (...args: any[]) => T) => T,
               dragAnimation: string,
@@ -53,13 +53,13 @@ export class FcEdgeDraggingService {
   }
 
   public dragstart(event: Event | any, connector: FcConnector) {
-    let swapConnector: FcConnector;
-    let dragLabel: string;
-    let prevEdge: FcEdge;
+    let swapConnector: FcConnector | undefined;
+    let dragLabel: string | undefined;
+    let prevEdge: FcEdge | undefined;
     if (connector.type === FlowchartConstants.leftConnectorType) {
       for (const edge of this.model.edges) {
         if (edge.destination === connector.id) {
-          swapConnector = this.modelService.connectors.getConnector(edge.source);
+          swapConnector = this.modelService.connectors.getConnector(edge.source!);
           dragLabel = edge.label;
           prevEdge = edge;
           this.applyFunction(() => {
@@ -106,18 +106,26 @@ export class FcEdgeDraggingService {
     }
     if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
       if (this.edgeDragging.gElement === undefined) {
-        this.edgeDragging.gElement = canvas.querySelector('.shadow-svg-class');
-        this.edgeDragging.pathElement = this.edgeDragging.gElement.querySelector('path');
-        this.edgeDragging.circleElement = this.edgeDragging.gElement.querySelector('circle');
+        // The template always renders this group when the shadow animation is used.
+        const gElement = canvas.querySelector<SVGGElement>('.shadow-svg-class')!;
+        this.edgeDragging.gElement = gElement;
+        this.edgeDragging.pathElement = gElement.querySelector('path')!;
+        this.edgeDragging.circleElement = gElement.querySelector('circle')!;
       }
 
       this.edgeDragging.gElement.style.display = 'block';
-      this.edgeDragging.pathElement.setAttribute('d',
-        this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-      this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
-      this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
+      this.updateShadowEdge();
     }
     event.stopPropagation();
+  }
+
+  private updateShadowEdge() {
+    const { pathElement, circleElement } = this.edgeDragging;
+    const dragPoint1 = this.edgeDragging.dragPoint1!;
+    const dragPoint2 = this.edgeDragging.dragPoint2!;
+    pathElement!.setAttribute('d', this.edgeDrawingService.getEdgeDAttribute(dragPoint1, dragPoint2, this.edgeStyle));
+    circleElement!.setAttribute('cx', `${dragPoint2.x}`);
+    circleElement!.setAttribute('cy', `${dragPoint2.y}`);
   }
 
   public dragover(event: Event | any) {
@@ -138,10 +146,7 @@ export class FcEdgeDraggingService {
           y: event.clientY + this.dragOffset.y
         };
 
-        this.edgeDragging.pathElement.setAttribute('d',
-          this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-        this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
-        this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
+        this.updateShadowEdge();
 
       } else if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
         return this.renderFunction(() => {
@@ -158,12 +163,12 @@ export class FcEdgeDraggingService {
     }
   }
 
-  public dragoverConnector(event: Event | any, connector: FcConnector): boolean {
+  public dragoverConnector(event: Event | any, connector: FcConnector): boolean | undefined {
     if (this.edgeDragging.isDragging) {
       this.dragover(event);
       try {
         this.modelValidation.validateEdges(this.model.edges.concat([{
-          source: this.draggedEdgeSource.id,
+          source: this.draggedEdgeSource!.id,
           destination: connector.id
         }]), this.model.nodes);
       } catch (error) {
@@ -173,7 +178,7 @@ export class FcEdgeDraggingService {
           throw error;
         }
       }
-      if (this.isValidEdgeCallback(this.draggedEdgeSource, connector)) {
+      if (this.isValidEdgeCallback(this.draggedEdgeSource!, connector)) {
         event.preventDefault();
         event.stopPropagation();
         return false;
@@ -185,12 +190,12 @@ export class FcEdgeDraggingService {
     this.edgeDragging.magnetActive = false;
   }
 
-  public dragoverMagnet(event: Event | any, connector: FcConnector): boolean {
+  public dragoverMagnet(event: Event | any, connector: FcConnector): boolean | undefined {
     if (this.edgeDragging.isDragging) {
       this.dragover(event);
       try {
         this.modelValidation.validateEdges(this.model.edges.concat([{
-          source: this.draggedEdgeSource.id,
+          source: this.draggedEdgeSource!.id,
           destination: connector.id
         }]), this.model.nodes);
       } catch (error) {
@@ -200,16 +205,13 @@ export class FcEdgeDraggingService {
           throw error;
         }
       }
-      if (this.isValidEdgeCallback(this.draggedEdgeSource, connector)) {
+      if (this.isValidEdgeCallback(this.draggedEdgeSource!, connector)) {
         if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
 
           this.edgeDragging.magnetActive = true;
 
           this.edgeDragging.dragPoint2 = this.modelService.connectors.getCenteredCoord(connector.id);
-          this.edgeDragging.pathElement.setAttribute('d',
-            this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-          this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
-          this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
+          this.updateShadowEdge();
 
           event.preventDefault();
           event.stopPropagation();
@@ -231,15 +233,15 @@ export class FcEdgeDraggingService {
       this.edgeDragging.isDragging = false;
       this.edgeDragging.dragPoint1 = null;
       this.edgeDragging.dragPoint2 = null;
-      this.edgeDragging.dragLabel = null;
+      this.edgeDragging.dragLabel = undefined;
       event.stopPropagation();
 
       if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
-        this.edgeDragging.gElement.style.display = 'none';
+        this.edgeDragging.gElement!.style.display = 'none';
       }
       if (this.edgeDragging.prevEdge) {
         const edge = this.edgeDragging.prevEdge;
-        this.edgeDragging.prevEdge = null;
+        this.edgeDragging.prevEdge = undefined;
         this.applyFunction(() => {
           this.modelService.edges.putEdge(edge);
         });
@@ -247,11 +249,11 @@ export class FcEdgeDraggingService {
     }
   }
 
-  public drop(event: Event | any, targetConnector: FcConnector): boolean {
+  public drop(event: Event | any, targetConnector: FcConnector): boolean | undefined {
     if (this.edgeDragging.isDragging) {
       try {
         this.modelValidation.validateEdges(this.model.edges.concat([{
-          source: this.draggedEdgeSource.id,
+          source: this.draggedEdgeSource!.id,
           destination: targetConnector.id
         }]), this.model.nodes);
       } catch (error) {
@@ -262,9 +264,9 @@ export class FcEdgeDraggingService {
         }
       }
 
-      if (this.isValidEdgeCallback(this.draggedEdgeSource, targetConnector)) {
-        this.edgeDragging.prevEdge = null;
-        this.modelService.edges._addEdge(event, this.draggedEdgeSource, targetConnector, this.edgeDragging.dragLabel);
+      if (this.isValidEdgeCallback(this.draggedEdgeSource!, targetConnector)) {
+        this.edgeDragging.prevEdge = undefined;
+        this.modelService.edges._addEdge(event, this.draggedEdgeSource!, targetConnector, this.edgeDragging.dragLabel);
         event.stopPropagation();
         event.preventDefault();
         return false;
@@ -276,8 +278,8 @@ export class FcEdgeDraggingService {
 export interface EdgeDragging {
   isDragging: boolean;
   shadowDragStarted: boolean;
-  dragPoint1: FcCoords;
-  dragPoint2: FcCoords;
+  dragPoint1: FcPoint | null;
+  dragPoint2: FcPoint | null;
   dragLabel?: string;
   prevEdge?: FcEdge;
   magnetActive?: boolean;

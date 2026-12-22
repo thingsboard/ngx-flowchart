@@ -3,7 +3,7 @@
 /// SPDX-License-Identifier: Apache-2.0
 ///
 import { FcModelService } from './model.service';
-import { FcCoords, FcNode, FlowchartConstants } from './ngx-flowchart.models';
+import { FcNode, FcPoint, FlowchartConstants } from './ngx-flowchart.models';
 import scrollparent from './scrollparent';
 
 const nodeDropScope: NodeDropScope = {
@@ -19,7 +19,7 @@ export class FcNodeDraggingService {
     shadowElements: []
   };
 
-  private dragOffsets: FcCoords[] = [];
+  private dragOffsets: FcPoint[] = [];
   private draggedElements: HTMLElement[] = [];
 
   private destinationHtmlElements: HTMLElement[] = [];
@@ -96,10 +96,10 @@ export class FcNodeDraggingService {
   private resizeCanvas(draggedNode: FcNode, nodeElement: HTMLElement) {
     if (this.automaticResize && !this.modelService.isDropSource()) {
       const canvasElement = this.modelService.canvasHtmlElement;
-      if (canvasElement.offsetWidth < draggedNode.x + nodeElement.offsetWidth + FlowchartConstants.canvasResizeThreshold) {
+      if (canvasElement.offsetWidth < draggedNode.x! + nodeElement.offsetWidth + FlowchartConstants.canvasResizeThreshold) {
         canvasElement.style.width = canvasElement.offsetWidth + FlowchartConstants.canvasResizeStep + 'px';
       }
-      if (canvasElement.offsetHeight < draggedNode.y + nodeElement.offsetHeight + FlowchartConstants.canvasResizeThreshold) {
+      if (canvasElement.offsetHeight < draggedNode.y! + nodeElement.offsetHeight + FlowchartConstants.canvasResizeThreshold) {
         canvasElement.style.height = canvasElement.offsetHeight + FlowchartConstants.canvasResizeStep + 'px';
       }
     }
@@ -168,10 +168,10 @@ export class FcNodeDraggingService {
       } else {
         const target: HTMLElement = event.target as HTMLElement;
         const cloneNode = target.cloneNode(true);
-        target.parentNode.insertBefore(cloneNode, target);
+        target.parentNode!.insertBefore(cloneNode, target);
         target.style.visibility = 'collapse';
         setTimeout(() => {
-          target.parentNode.removeChild(cloneNode);
+          target.parentNode!.removeChild(cloneNode);
           target.style.visibility = 'visible';
         }, 0);
       }
@@ -207,10 +207,10 @@ export class FcNodeDraggingService {
     } else {
       this.draggedElements.forEach((draggedElement) => {
         const cloneNode = draggedElement.cloneNode(true);
-        draggedElement.parentNode.insertBefore(cloneNode, draggedElement);
+        draggedElement.parentNode!.insertBefore(cloneNode, draggedElement);
         draggedElement.style.visibility = 'collapse';
         setTimeout(() => {
-          draggedElement.parentNode.removeChild(cloneNode);
+          draggedElement.parentNode!.removeChild(cloneNode);
           draggedElement.style.visibility = 'visible';
         }, 0);
       });
@@ -239,16 +239,16 @@ export class FcNodeDraggingService {
     }
   }
 
-  public drop(event: Event | any): boolean {
+  public drop(event: Event | any): boolean | undefined {
     if (this.modelService.isDropSource()) {
       event.preventDefault();
       return false;
     }
-    let dropNode: FcNode = null;
+    let dropNode: FcNode | null = null;
     const originalEvent: Event | any = (event as any).originalEvent || event;
     const infoText = originalEvent.dataTransfer.getData('text');
     if (infoText) {
-      let dropNodeInfo: DropNodeInfo = null;
+      let dropNodeInfo: DropNodeInfo | null = null;
       try {
         dropNodeInfo = JSON.parse(infoText);
       } catch (e) {/**/}
@@ -376,23 +376,23 @@ export interface NodeDraggingScope {
   draggedNodes: Array<FcNode>;
   shadowElements: Array<HTMLElement>;
   shadowDragStarted: boolean;
-  dropElement: HTMLElement;
+  dropElement: HTMLElement | null;
 }
 
 export interface NodeDropElement extends HTMLElement {
-  offsetInfo?: {
+  offsetInfo: {
     offsetX: number;
     offsetY: number;
   };
 }
 
 export interface NodeDropScope {
-  dropElement: NodeDropElement;
+  dropElement: NodeDropElement | null;
 }
 
 export interface DropNodeInfo {
   node: FcNode;
-  dropTargetId: string;
+  dropTargetId?: string;
   offsetX: number;
   offsetY: number;
 }

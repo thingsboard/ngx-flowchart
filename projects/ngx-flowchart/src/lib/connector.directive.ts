@@ -13,19 +13,19 @@ import { FcModelService } from './model.service';
 export class FcConnectorDirective implements OnInit, OnChanges {
 
   @Input()
-  callbacks: FcCallbacks;
+  callbacks!: FcCallbacks;
 
   @Input()
-  modelservice: FcModelService;
+  modelservice!: FcModelService;
 
   @Input()
-  connector: FcConnector;
+  connector!: FcConnector;
 
   @Input()
-  nodeRectInfo: FcNodeRectInfo;
+  nodeRectInfo!: FcNodeRectInfo;
 
   @Input()
-  mouseOverConnector: FcConnector;
+  mouseOverConnector!: FcConnector | null;
 
   constructor(public elementRef: ElementRef<HTMLElement>) {
   }

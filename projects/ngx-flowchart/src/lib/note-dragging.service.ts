@@ -170,7 +170,7 @@ export class FcNoteDraggingService {
   }
 
   private commitMove(event: MouseEvent) {
-    const note = this.state.pendingNote;
+    const note = this.state.pendingNote!;
     const notesToMove: FcNote[] = [];
     const nodesToMove: FcNode[] = [];
 
@@ -202,8 +202,8 @@ export class FcNoteDraggingService {
     }));
 
     const nodeOffsets = nodesToMove.map(n => ({
-      x: n.x - event.clientX,
-      y: n.y - event.clientY
+      x: n.x! - event.clientX,
+      y: n.y! - event.clientY
     }));
 
     this.state = {

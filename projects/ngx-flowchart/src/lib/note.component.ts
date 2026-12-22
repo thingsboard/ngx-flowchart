@@ -29,18 +29,18 @@ import { FcNoteDraggingService, NoteDragMode } from './note-dragging.service';
 })
 export class FcNoteContainerComponent implements OnInit, AfterViewInit, OnChanges {
 
-  @Input() note: FcNote;
-  @Input() modelservice: FcModelService;
-  @Input() noteDraggingService: FcNoteDraggingService;
-  @Input() userNoteCallbacks: UserNoteCallbacks;
-  @Input() selected: boolean;
-  @Input() edit: boolean;
-  @Input() dragging: boolean;
+  @Input() note!: FcNote;
+  @Input() modelservice!: FcModelService;
+  @Input() noteDraggingService!: FcNoteDraggingService;
+  @Input() userNoteCallbacks!: UserNoteCallbacks;
+  @Input() selected!: boolean;
+  @Input() edit!: boolean;
+  @Input() dragging!: boolean;
 
-  noteComponent: FcNoteComponent;
+  noteComponent!: FcNoteComponent;
 
   @ViewChild('noteContent', { read: ViewContainerRef, static: true })
-  noteContentContainer: ViewContainerRef;
+  noteContentContainer!: ViewContainerRef;
 
   @HostBinding('attr.id')
   get noteId(): string { return this.note.id; }
@@ -147,14 +147,14 @@ export class FcNoteContainerComponent implements OnInit, AfterViewInit, OnChange
   @HostListener('mouseenter', ['$event'])
   mouseenter(event: MouseEvent) {
     if (!this.note.readonly && this.userNoteCallbacks) {
-      this.userNoteCallbacks.mouseEnter(event, this.note);
+      this.userNoteCallbacks.mouseEnter?.(event, this.note);
     }
   }
 
   @HostListener('mouseleave', ['$event'])
   mouseleave(event: MouseEvent) {
     if (!this.note.readonly && this.userNoteCallbacks) {
-      this.userNoteCallbacks.mouseLeave(event, this.note);
+      this.userNoteCallbacks.mouseLeave?.(event, this.note);
     }
   }
 
@@ -172,11 +172,11 @@ export class FcNoteContainerComponent implements OnInit, AfterViewInit, OnChange
 @Directive()
 export abstract class FcNoteComponent implements OnInit {
 
-  @Input() note: FcNote;
-  @Input() selected: boolean;
-  @Input() edit: boolean;
-  @Input() modelservice: FcModelService;
-  @Input() userNoteCallbacks: UserNoteCallbacks;
+  @Input() note!: FcNote;
+  @Input() selected!: boolean;
+  @Input() edit!: boolean;
+  @Input() modelservice!: FcModelService;
+  @Input() userNoteCallbacks!: UserNoteCallbacks;
 
   flowchartConstants = FlowchartConstants;
 

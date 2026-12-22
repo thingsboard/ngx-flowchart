@@ -42,10 +42,10 @@
     @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {
       <g>
         <path [class]="flowchartConstants.edgeClass + ' ' + flowchartConstants.draggingClass"
-        [attr.d]="edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2, edgeStyle)"></path>
+        [attr.d]="edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!, edgeStyle)"></path>
         <circle class="edge-endpoint" r="4"
-          [attr.cx]="edgeDraggingService.edgeDragging.dragPoint2.x"
-          [attr.cy]="edgeDraggingService.edgeDragging.dragPoint2.y">
+          [attr.cx]="edgeDraggingService.edgeDragging.dragPoint2!.x"
+          [attr.cy]="edgeDraggingService.edgeDragging.dragPoint2!.y">
         </circle>
       </g>
     }
@@ -75,8 +75,8 @@
     <div
       [class]="'fc-noselect ' + flowchartConstants.edgeLabelClass"
       [style]="{
-        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).y)+'px',
-        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).x)+'px'
+        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).y)+'px',
+        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).x)+'px'
       }">
       <div class="fc-edge-label-text">
         @if (edgeDraggingService.edgeDragging.dragLabel) {
