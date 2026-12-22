@@ -79,9 +79,7 @@ installing from npm — see
 [Installation](projects/ngx-flowchart/README.md#installation) for details and an
 important caveat about the `ngx-flowchart` name on the npm registry.
 
-Releasing a version means building the library and publishing the result to a
-new `release/x.y.z` branch. The version in
-`projects/ngx-flowchart/package.json` should match the branch name.
+See [RELEASING.md](RELEASING.md) for how to check, build and publish a version.
 
 ## License
 
