@@ -7,7 +7,7 @@
  * See LICENSE, NOTICE and licenses/LICENSE-ngFlowchart in this package.
  */
 import * as i0 from '@angular/core';
-import { EventEmitter, OnInit, AfterViewInit, OnChanges, ViewContainerRef, ElementRef, SimpleChanges, InjectionToken, Type, DoCheck, IterableDiffers, ChangeDetectorRef, NgZone } from '@angular/core';
+import { EventEmitter, OnInit, AfterViewInit, OnChanges, ViewContainerRef, ElementRef, SimpleChanges, InjectionToken, Type, DoCheck, OnDestroy, IterableDiffers, ChangeDetectorRef, NgZone } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import * as i8 from '@angular/common';
 
@@ -96,6 +96,8 @@ declare class FcModelService {
     dropTargetId: string;
     private readonly modelChanged;
     private readonly debouncer;
+    private readonly debouncerSubscription;
+    private detectChangesTimeout;
     connectors: ConnectorsModel;
     nodes: NodesModel;
     edges: EdgesModel;
@@ -103,6 +105,7 @@ declare class FcModelService {
     constructor(modelValidation: FcModelValidationService, model: FcModel, modelChanged: EventEmitter<any>, detectChangesSubject: Subject<any>, selectedObjects: any[], dropNode: (event: Event, node: FcNode) => void, createEdge: (event: Event, edge: FcEdge) => Observable<FcEdge>, edgeAddedCallback: (edge: FcEdge) => void, nodeRemovedCallback: (node: FcNode) => void, edgeRemovedCallback: (edge: FcEdge) => void, canvasHtmlElement: HTMLElement, svgHtmlElement: SVGElement, noteRemovedCallback?: (note: FcNote) => void);
     notifyModelChanged(): void;
     detectChanges(): void;
+    destroy(): void;
     selectObject(object: any): void;
     deselectObject(object: any): void;
     toggleSelectedObject(object: any): void;
@@ -230,6 +233,7 @@ declare class FcNoteDraggingService {
     private commitMove;
     startResize(event: MouseEvent, note: FcNote, mode: NoteDragMode): void;
     private mousemove;
+    destroy(): void;
     private mouseup;
 }
 
@@ -474,6 +478,8 @@ declare class FcNodeDraggingService {
     private resizeCanvas;
     isDraggingNode(node: FcNode): boolean;
     dragstart(event: Event | any, node: FcNode): void;
+    destroy(): void;
+    private removeDropElement;
     drop(event: Event | any): boolean;
     dragover(event: Event | any): boolean;
     dragend(_event: Event | any): void;
@@ -555,16 +561,18 @@ declare class FcRectangleSelectService {
     private readonly $canvasElement;
     private readonly $scrollParent;
     private readonly applyFunction;
+    private readonly onDocumentMouseUp;
     constructor(modelService: FcModelService, selectElement: HTMLElement, applyFunction: <T>(fn: (...args: any[]) => T) => T);
     mousedown(e: MouseEvent): void;
     mousemove(e: MouseEvent): void;
     private updateScroll;
     mouseup(e: MouseEvent): void;
+    destroy(): void;
     private updateSelectRect;
     private selectObjects;
 }
 
-declare class NgxFlowchartComponent implements OnInit, DoCheck {
+declare class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     private elementRef;
     private differs;
     private modelValidation;
@@ -624,10 +632,14 @@ declare class NgxFlowchartComponent implements OnInit, DoCheck {
     private edgesDiffer;
     private notesDiffer;
     private readonly detectChangesSubject;
+    private readonly detectChangesSubscription;
+    private readonly mousemoveListener;
     constructor(elementRef: ElementRef<HTMLElement>, differs: IterableDiffers, modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, cd: ChangeDetectorRef, zone: NgZone);
     ngOnInit(): void;
+    ngOnDestroy(): void;
     ngDoCheck(): void;
     getEdgeDAttribute(edge: FcEdge): string;
+    getEdgeLabelPosition(edge: FcEdge): FcCoords;
     adjustCanvasSize(fit?: boolean): void;
     canvasClick(_event: MouseEvent): void;
     edgeMouseDown(event: MouseEvent, _edge: FcEdge): void;
@@ -640,6 +652,7 @@ declare class NgxFlowchartComponent implements OnInit, DoCheck {
     edgeMouseLeave(event: MouseEvent, edge: FcEdge): void;
     dragover(event: Event | any): void;
     drop(event: Event | any): void;
+    mouseenter(): void;
     mousedown(event: MouseEvent): void;
     mousemove(event: MouseEvent): void;
     mouseup(event: MouseEvent): void;
