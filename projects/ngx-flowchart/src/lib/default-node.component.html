@@ -28,14 +28,20 @@
     </div>
   </div>
   @if (modelservice.isEditable() && !node.readonly) {
-    <div class="fc-nodeedit" (click)="userNodeCallbacks.nodeEdit($event, node)">
+    <div class="fc-nodeedit" role="button" tabindex="0" aria-label="Edit"
+         (keydown.enter)="$any($event.currentTarget).click()"
+         (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()"
+         (click)="userNodeCallbacks.nodeEdit($event, node)">
       <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
         <path d="M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z"/>
       </svg>
     </div>
   }
   @if (modelservice.isEditable() && !node.readonly) {
-    <div class="fc-nodedelete" (click)="modelservice.nodes.delete(node)">
+    <div class="fc-nodedelete" role="button" tabindex="0" aria-label="Delete"
+         (keydown.enter)="$any($event.currentTarget).click()"
+         (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()"
+         (click)="modelservice.nodes.delete(node)">
       &times;
     </div>
   }

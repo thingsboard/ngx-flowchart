@@ -324,8 +324,6 @@ export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDest
     element.style.height = height + 'px';
   }
 
-  canvasClick(_event: MouseEvent) {}
-
   edgeMouseDown(event: MouseEvent, _edge: FcEdge) {
     event.stopPropagation();
   }
