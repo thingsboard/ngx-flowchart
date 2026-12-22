@@ -22,16 +22,17 @@ node components. This file covers working on the library itself.
 
 ## Development
 
-Requires Node.js and [Yarn](https://classic.yarnpkg.com/). Install dependencies:
+Requires Node.js and [pnpm](https://pnpm.io/installation). The pnpm version is pinned by
+`packageManager` in `package.json`. Install dependencies:
 
 ```bash
-yarn install
+pnpm install
 ```
 
 Run the demo application, which reloads on source changes:
 
 ```bash
-yarn start
+pnpm start
 ```
 
 It serves on [http://localhost:4300](http://localhost:4300) and imports the
@@ -41,28 +42,28 @@ picked up without a rebuild.
 Build the library:
 
 ```bash
-yarn build
+pnpm build
 ```
 
 Lint the library sources and templates:
 
 ```bash
-yarn lint
+pnpm lint
 ```
 
 Every first-party source file carries the licence header from
-[license-header.txt](license-header.txt). `yarn build` verifies this before building
-and fails if a file is missing it; `yarn license:format` stamps the header onto new
+[license-header.txt](license-header.txt). `pnpm build` verifies this before building
+and fails if a file is missing it; `pnpm license:format` stamps the header onto new
 files:
 
 ```bash
-yarn license:check
-yarn license:format
+pnpm license:check
+pnpm license:format
 ```
 
 The same header is stamped as a banner onto the built `fesm2022/ngx-flowchart.mjs` and
 `index.d.ts` after every build, so the notice travels with the artifact that
-`release/x.y.z` branches publish. `yarn license:banner:check` verifies it without
+`release/x.y.z` branches publish. `pnpm license:banner:check` verifies it without
 rebuilding.
 
 ## Releases

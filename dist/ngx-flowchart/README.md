@@ -45,6 +45,12 @@ install different software. Reference a release branch by git ref instead:
 | `@angular/common` | `^20.3.0` |
 | `@angular/core` | `^20.3.0` |
 | `jquery` | `^3.7.1` |
+| `rxjs` | `^6.5.3 \|\| ^7.4.0` |
+| `@types/jquery` (optional) | `^3.5.0` |
+
+The type definitions refer to the global `JQuery` type, so TypeScript applications
+need `@types/jquery` in their own `devDependencies`, listed in `types` in `tsconfig.json`
+if that option is set.
 
 jQuery must be available **as a global** — the library calls `$()` directly and
 never imports it. In an Angular CLI application, add it to the `scripts` array

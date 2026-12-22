@@ -5,7 +5,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve --host 0.0.0.0 --open --port 4300 --configuration development",
-    "prebuild": "yarn license:check",
+    "prebuild": "pnpm license:check",
     "build": "ng build ngx-flowchart --configuration production",
     "postbuild": "node scripts/license-banner.mjs",
     "lint": "ng lint",
@@ -14,6 +14,7 @@
     "license:banner:check": "node scripts/license-banner.mjs --check"
   },
   "private": true,
+  "packageManager": "pnpm@12.30.1",
   "devDependencies": {
     "@angular/build": "20.3.43",
     "@angular/cdk": "^20.2.14",
@@ -37,11 +38,5 @@
   },
   "dependencies": {
     "tslib": "^2.9.1"
-  },
-  "resolutions": {
-    "@angular/build/vite": "^7.3.8",
-    "@angular/build/semver": "7.8.6",
-    "@angular/cli/semver": "7.8.6",
-    "angular-eslint/@angular-eslint/schematics/semver": "7.8.6"
   }
 }

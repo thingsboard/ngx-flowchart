@@ -28,7 +28,7 @@ const THIRD_PARTY = [
 ];
 
 if (!existsSync(PACKAGE)) {
-  console.error(`${PACKAGE} not found — run \`yarn build\` first.`);
+  console.error(`${PACKAGE} not found — run \`pnpm build\` first.`);
   process.exit(1);
 }
 
@@ -45,7 +45,7 @@ const unstamped = [];
 
 for (const target of TARGETS) {
   if (!existsSync(target)) {
-    console.error(`${target} not found — run \`yarn build\` first.`);
+    console.error(`${target} not found — run \`pnpm build\` first.`);
     process.exit(1);
   }
   const content = readFileSync(target, 'utf8');
@@ -62,7 +62,7 @@ for (const target of TARGETS) {
 if (unstamped.length) {
   console.error(`Licence banner missing in ${unstamped.length} built file(s):`);
   unstamped.forEach(target => console.error(`  ${target}`));
-  console.error('\nRun `yarn build` (or `node scripts/license-banner.mjs`) to add it.');
+  console.error('\nRun `pnpm build` (or `node scripts/license-banner.mjs`) to add it.');
   process.exit(1);
 }
 
