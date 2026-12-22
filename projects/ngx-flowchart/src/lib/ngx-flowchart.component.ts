@@ -16,8 +16,11 @@ import {
   IterableDiffer,
   IterableDiffers,
   NgZone,
+  OnChanges,
+  OnDestroy,
   OnInit,
-  Output
+  Output,
+  SimpleChanges
 } from '@angular/core';
 import {
   FcCallbacks,
@@ -25,6 +28,7 @@ import {
   FcModel,
   FcNode,
   FcNote,
+  FcPoint,
   FlowchartConstants,
   UserCallbacks,
   UserNodeCallbacks,
@@ -38,7 +42,7 @@ import { FcEdgeDrawingService } from './edge-drawing.service';
 import { FcEdgeDraggingService } from './edge-dragging.service';
 import { FcMouseOverService } from './mouseover.service';
 import { FcRectangleSelectService } from './rectangleselect.service';
-import { Subject } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 
 @Component({
@@ -48,7 +52,7 @@ import { debounceTime } from 'rxjs/operators';
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false
 })
-export class NgxFlowchartComponent implements OnInit, DoCheck {
+export class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDestroy {
 
   @HostBinding('attr.class')
   get canvasClass(): string {
@@ -56,31 +60,31 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
   }
 
   @Input()
-  model: FcModel;
+  model!: FcModel;
 
   @Input()
-  selectedObjects: any[];
+  selectedObjects!: any[];
 
   @Input()
-  edgeStyle: string;
+  edgeStyle!: string;
 
   @Input()
-  userCallbacks: UserCallbacks;
+  userCallbacks!: UserCallbacks;
 
   @Input()
-  automaticResize: boolean;
+  automaticResize!: boolean;
 
   @Input()
-  dragAnimation: string;
+  dragAnimation!: string;
 
   @Input()
-  nodeWidth: number;
+  nodeWidth!: number;
 
   @Input()
-  nodeHeight: number;
+  nodeHeight!: number;
 
   @Input()
-  dropTargetId: string;
+  dropTargetId?: string;
 
   @Output()
   modelChanged = new EventEmitter();
@@ -88,17 +92,17 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
   @Input({transform: booleanAttribute})
   fitModelSizeByDefault = true;
 
-  callbacks: FcCallbacks;
+  callbacks!: FcCallbacks;
 
-  userNodeCallbacks: UserNodeCallbacks;
-  userNoteCallbacks: UserNoteCallbacks;
+  userNodeCallbacks?: UserNodeCallbacks;
+  userNoteCallbacks!: UserNoteCallbacks;
 
-  modelService: FcModelService;
-  nodeDraggingService: FcNodeDraggingService;
-  noteDraggingService: FcNoteDraggingService;
-  edgeDraggingService: FcEdgeDraggingService;
-  mouseoverService: FcMouseOverService;
-  rectangleSelectService: FcRectangleSelectService;
+  modelService!: FcModelService;
+  nodeDraggingService!: FcNodeDraggingService;
+  noteDraggingService!: FcNoteDraggingService;
+  edgeDraggingService!: FcEdgeDraggingService;
+  mouseoverService!: FcMouseOverService;
+  rectangleSelectService!: FcRectangleSelectService;
 
   arrowDefId: string;
   arrowDefIdSelected: string;
@@ -113,6 +117,14 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
 
   private readonly detectChangesSubject = new Subject<any>();
 
+  private readonly detectChangesSubscription: Subscription;
+
+  private readonly mousemoveListener = (event: MouseEvent) => this.mousemove(event);
+
+  private readonly dragoverListener = (event: DragEvent) => this.dragover(event);
+
+  private renderFrame: number | undefined;
+
   constructor(private elementRef: ElementRef<HTMLElement>,
               private differs: IterableDiffers,
               private modelValidation: FcModelValidationService,
@@ -121,9 +133,9 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
               private zone: NgZone) {
     this.arrowDefId = 'arrow-' + Math.random();
     this.arrowDefIdSelected = this.arrowDefId + '-selected';
-    this.detectChangesSubject
+    this.detectChangesSubscription = this.detectChangesSubject
       .pipe(debounceTime(50))
-      .subscribe(() => this.cd.detectChanges());
+      .subscribe(() => this.zone.run(() => this.cd.detectChanges()));
   }
 
   ngOnInit() {
@@ -137,7 +149,7 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
     this.automaticResize = this.automaticResize || false;
 
     for (const key of Object.keys(this.userCallbacks)) {
-      const callback = this.userCallbacks[key];
+      const callback = this.userCallbacks[key as keyof UserCallbacks];
       if (typeof callback !== 'function' && key !== 'nodeCallbacks' && key !== 'noteCallbacks') {
         throw new Error('All callbacks should be functions.');
       }
@@ -146,32 +158,42 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
     this.userNodeCallbacks = this.userCallbacks.nodeCallbacks;
     this.userNoteCallbacks = this.userCallbacks.noteCallbacks || {};
 
-    const element = $(this.elementRef.nativeElement);
+    const element = this.elementRef.nativeElement;
+
+    const applyFunction = this.zone.run.bind(this.zone);
+    // Applies a change at once, but repaints only the canvas and at most once per frame:
+    // dragging fires more often than the browser can paint.
+    const renderFunction = <T>(fn: (...args: any[]) => T): T => {
+      const result = fn();
+      this.scheduleRender();
+      return result;
+    };
 
     this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged,
       this.detectChangesSubject, this.selectedObjects,
       this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved,
-      this.userCallbacks.edgeRemoved, element[0], element[0].querySelector('svg'), this.userCallbacks.noteRemoved);
+      this.userCallbacks.edgeRemoved, element, element.querySelector('svg'), this.userCallbacks.noteRemoved,
+      applyFunction);
 
     if (this.dropTargetId) {
       this.modelService.dropTargetId = this.dropTargetId;
     }
 
-    const applyFunction = this.zone.run.bind(this.zone);
 
-    this.nodeDraggingService = new FcNodeDraggingService(this.modelService, applyFunction,
+    this.nodeDraggingService = new FcNodeDraggingService(this.modelService, applyFunction, renderFunction,
           this.automaticResize, this.dragAnimation);
 
-    this.noteDraggingService = new FcNoteDraggingService(this.modelService, applyFunction, this.automaticResize);
+    this.noteDraggingService = new FcNoteDraggingService(this.modelService, applyFunction, renderFunction,
+      fn => this.zone.runOutsideAngular(fn), this.automaticResize);
 
     this.edgeDraggingService = new FcEdgeDraggingService(this.modelValidation, this.edgeDrawingService, this.modelService,
-      this.model, this.userCallbacks.isValidEdge || null, applyFunction,
+      this.userCallbacks.isValidEdge || null, applyFunction, renderFunction,
       this.dragAnimation, this.edgeStyle);
 
     this.mouseoverService = new FcMouseOverService(applyFunction);
 
     this.rectangleSelectService = new FcRectangleSelectService(this.modelService,
-      element[0].querySelector('#select-rectangle'), applyFunction);
+      element.querySelector<HTMLElement>('#select-rectangle')!, applyFunction);
 
     this.callbacks = {
       nodeDragstart: this.nodeDraggingService.dragstart.bind(this.nodeDraggingService),
@@ -192,7 +214,53 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
         event.preventDefault();
       }
     };
+    // These events fire continuously, and their handlers repaint what they change themselves,
+    // so they must not trigger change detection in the whole application.
+    this.zone.runOutsideAngular(() => {
+      element.addEventListener('mousemove', this.mousemoveListener);
+      element.addEventListener('dragover', this.dragoverListener);
+    });
+
     this.adjustCanvasSize(this.fitModelSizeByDefault);
+  }
+
+  ngOnChanges(changes: SimpleChanges) {
+    // The first values are handled by ngOnInit, which creates the service.
+    if (!this.modelService) {
+      return;
+    }
+    if (changes['model']) {
+      this.modelService.setModel(this.model);
+    }
+    if (changes['selectedObjects']) {
+      this.modelService.selectedObjects = this.selectedObjects;
+    }
+  }
+
+  ngOnDestroy() {
+    this.elementRef.nativeElement.removeEventListener('mousemove', this.mousemoveListener);
+    this.elementRef.nativeElement.removeEventListener('dragover', this.dragoverListener);
+    this.detectChangesSubscription.unsubscribe();
+    if (this.renderFrame !== undefined) {
+      cancelAnimationFrame(this.renderFrame);
+    }
+    // The services do not exist when ngOnInit rejected the inputs.
+    this.modelService?.destroy();
+    this.nodeDraggingService?.destroy();
+    this.noteDraggingService?.destroy();
+    this.rectangleSelectService?.destroy();
+  }
+
+  private scheduleRender() {
+    if (this.renderFrame !== undefined) {
+      return;
+    }
+    this.zone.runOutsideAngular(() => {
+      this.renderFrame = requestAnimationFrame(() => {
+        this.renderFrame = undefined;
+        this.cd.detectChanges();
+      });
+    });
   }
 
   ngDoCheck(): void {
@@ -241,14 +309,19 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
       this.modelService.edges.destCoord(edge), this.edgeStyle);
   }
 
+  getEdgeLabelPosition(edge: FcEdge): FcPoint {
+    return this.edgeDrawingService.getEdgeCenter(this.modelService.edges.sourceCoord(edge),
+      this.modelService.edges.destCoord(edge));
+  }
+
   public adjustCanvasSize(fit?: boolean) {
     let maxX = 0;
     let maxY = 0;
-    const element = $(this.elementRef.nativeElement);
+    const element = this.elementRef.nativeElement;
     const padding = this.dropTargetId ? 0 : FlowchartConstants.canvasResizeThreshold;
     this.model.nodes.forEach((node) => {
-      maxX = Math.max(node.x + this.nodeWidth + padding, maxX);
-      maxY = Math.max(node.y + this.nodeHeight + padding, maxY);
+      maxX = Math.max(node.x! + this.nodeWidth + padding, maxX);
+      maxY = Math.max(node.y! + this.nodeHeight + padding, maxY);
     });
     if (this.model.notes) {
       this.model.notes.forEach((note) => {
@@ -262,14 +335,12 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
       width = maxX;
       height = maxY;
     } else {
-      width = Math.max(maxX, element.prop('offsetWidth'));
-      height = Math.max(maxY, element.prop('offsetHeight'));
+      width = Math.max(maxX, element.offsetWidth);
+      height = Math.max(maxY, element.offsetHeight);
     }
-    element.css('width', width + 'px');
-    element.css('height', height + 'px');
+    element.style.width = width + 'px';
+    element.style.height = height + 'px';
   }
-
-  canvasClick(_event: MouseEvent) {}
 
   edgeMouseDown(event: MouseEvent, _edge: FcEdge) {
     event.stopPropagation();
@@ -313,7 +384,6 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
     this.mouseoverService.edgeMouseLeave(event, edge);
   }
 
-  @HostListener('dragover', ['$event'])
   dragover(event: Event | any) {
     this.nodeDraggingService.dragover(event);
     this.edgeDraggingService.dragover(event);
@@ -330,12 +400,15 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
     this.nodeDraggingService.drop(event);
   }
 
+  // Marks the view dirty, so in-place changes made to the model outside the canvas show up.
+  @HostListener('mouseenter')
+  mouseenter() {}
+
   @HostListener('mousedown', ['$event'])
   mousedown(event: MouseEvent) {
     this.rectangleSelectService.mousedown(event);
   }
 
-  @HostListener('mousemove', ['$event'])
   mousemove(event: MouseEvent) {
     this.rectangleSelectService.mousemove(event);
   }

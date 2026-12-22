@@ -3,6 +3,7 @@
   "compilerOptions": {
     "baseUrl": "./",
     "outDir": "./dist/out-tsc",
+    "strict": true,
     "forceConsistentCasingInFileNames": true,
     "esModuleInterop": true,
     "noImplicitOverride": true,
@@ -12,7 +13,6 @@
     "declaration": false,
     "module": "es2020",
     "moduleResolution": "bundler",
-    "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
     "importHelpers": true,
     "target": "ES2022",
@@ -20,7 +20,7 @@
       "node_modules/@types"
     ],
     "lib": [
-      "es2018",
+      "es2022",
       "dom"
     ],
     "paths": {
@@ -32,9 +32,6 @@
       ],
       "ngx-flowchart-dev": [
         "projects/ngx-flowchart/src/public-api"
-      ],
-      "ngx-flowchart1": [
-        "dist/ngx-flowchart1"
       ]
     },
     "useDefineForClassFields": false
@@ -43,6 +40,6 @@
     "enableI18nLegacyMessageIdFormat": false,
     "strictInjectionParameters": true,
     "strictInputAccessModifiers": true,
-    "strictTemplates": false
+    "strictTemplates": true
   }
 }

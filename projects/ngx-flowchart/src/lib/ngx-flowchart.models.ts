@@ -6,6 +6,7 @@ import { Observable } from 'rxjs';
 import { InjectionToken, Type } from '@angular/core';
 import { FcNodeComponent } from './node.component';
 import { FcNoteComponent } from './note.component';
+import { indexNodesByConnector } from './connector-index';
 
 export const FC_NODE_COMPONENT_CONFIG = new InjectionToken<FcNodeComponentConfig>('fc-node.component.config');
 
@@ -56,6 +57,9 @@ export interface FcCoords {
   y?: number;
 }
 
+/** A point whose coordinates are both known. */
+export type FcPoint = Required<FcCoords>;
+
 export interface FcRectBox {
   top: number;
   left: number;
@@ -63,7 +67,7 @@ export interface FcRectBox {
   bottom: number;
 }
 
-export interface FcNote extends FcCoords {
+export interface FcNote extends FcPoint {
   id: string;
   width: number;
   height: number;
@@ -109,9 +113,9 @@ export interface FcEdge {
 }
 
 export interface FcItemInfo {
-  node?: FcNode;
-  edge?: FcEdge;
-  note?: FcNote;
+  node?: FcNode | null;
+  edge?: FcEdge | null;
+  note?: FcNote | null;
 }
 
 export interface FcModel {
@@ -155,9 +159,9 @@ export interface FcCallbacks {
   nodeDragend: (event: Event | any) => void;
   edgeDragstart: (event: Event | any, connector: FcConnector) => void;
   edgeDragend: (event: Event | any) => void;
-  edgeDrop: (event: Event | any, targetConnector: FcConnector) => boolean;
-  edgeDragoverConnector: (event: Event | any, connector: FcConnector) => boolean;
-  edgeDragoverMagnet: (event: Event | any, connector: FcConnector) => boolean;
+  edgeDrop: (event: Event | any, targetConnector: FcConnector) => boolean | undefined;
+  edgeDragoverConnector: (event: Event | any, connector: FcConnector) => boolean | undefined;
+  edgeDragoverMagnet: (event: Event | any, connector: FcConnector) => boolean | undefined;
   edgeDragleaveMagnet: (event: Event | any) => void;
   nodeMouseOver: (event: MouseEvent, node: FcNode) => void;
   nodeMouseOut: (event: MouseEvent, node: FcNode) => void;
@@ -173,18 +177,8 @@ export interface FcAdjacentList {
   };
 }
 
-class BaseError {
-  constructor(...args: unknown[]) {
-    Error.apply(this, ...args);
-  }
-}
-
-Object.defineProperty(BaseError, 'prototype', new Error());
-
-export class ModelvalidationError extends BaseError {
-  constructor(public message: string) {
-    super();
-  }
+export class ModelvalidationError extends Error {
+  override readonly name = 'ModelvalidationError';
 }
 
 export const fcTopSort = (graph: FcModel): Array<string> | null => {
@@ -192,9 +186,11 @@ export const fcTopSort = (graph: FcModel): Array<string> | null => {
   graph.nodes.forEach((node) => {
     adjacentList[node.id] = {incoming: 0, outgoing: []};
   });
+  const nodesByConnector = indexNodesByConnector(graph.nodes);
   graph.edges.forEach((edge) => {
-    const sourceNode = graph.nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.source))[0];
-    const destinationNode = graph.nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.destination))[0];
+    // The edges are validated before they are sorted, so both ends exist.
+    const sourceNode = nodesByConnector.get(edge.source!)!;
+    const destinationNode = nodesByConnector.get(edge.destination!)!;
     adjacentList[sourceNode.id].outgoing.push(destinationNode.id);
     adjacentList[destinationNode.id].incoming++;
   });
@@ -207,7 +203,7 @@ export const fcTopSort = (graph: FcModel): Array<string> | null => {
     }
   }
   while (sourceNodes.length !== 0) {
-    const sourceNode = sourceNodes.pop();
+    const sourceNode = sourceNodes.pop()!;
     for (let i = 0; i < adjacentList[sourceNode].outgoing.length; i++) {
       const destinationNode = adjacentList[sourceNode].outgoing[i];
       adjacentList[destinationNode].incoming--;

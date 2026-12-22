@@ -10,7 +10,19 @@ import * as i0 from '@angular/core';
 import { InjectionToken, Injectable, ViewContainerRef, HostListener, ViewChild, HostBinding, Input, Inject, Component, Directive, EventEmitter, booleanAttribute, Output, ChangeDetectionStrategy, NgModule } from '@angular/core';
 import { Subject, of } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
-import { CommonModule } from '@angular/common';
+
+/** Maps every connector id to the node that owns it, so edges resolve without scanning all nodes. */
+const indexNodesByConnector = (nodes) => {
+    const index = new Map();
+    for (const node of nodes) {
+        for (const connector of node.connectors) {
+            if (!index.has(connector.id)) {
+                index.set(connector.id, node);
+            }
+        }
+    }
+    return index;
+};
 
 const FC_NODE_COMPONENT_CONFIG = new InjectionToken('fc-node.component.config');
 const FC_NOTE_COMPONENT_CONFIG = new InjectionToken('fc-note.component.config');
@@ -43,16 +55,10 @@ const FlowchartConstants = {
     canvasResizeStep: 100,
     noteClass: htmlPrefix + '-note'
 };
-class BaseError {
-    constructor(...args) {
-        Error.apply(this, ...args);
-    }
-}
-Object.defineProperty(BaseError, 'prototype', new Error());
-class ModelvalidationError extends BaseError {
-    constructor(message) {
-        super();
-        this.message = message;
+class ModelvalidationError extends Error {
+    constructor() {
+        super(...arguments);
+        this.name = 'ModelvalidationError';
     }
 }
 const fcTopSort = (graph) => {
@@ -60,9 +66,11 @@ const fcTopSort = (graph) => {
     graph.nodes.forEach((node) => {
         adjacentList[node.id] = { incoming: 0, outgoing: [] };
     });
+    const nodesByConnector = indexNodesByConnector(graph.nodes);
     graph.edges.forEach((edge) => {
-        const sourceNode = graph.nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.source))[0];
-        const destinationNode = graph.nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.destination))[0];
+        // The edges are validated before they are sorted, so both ends exist.
+        const sourceNode = nodesByConnector.get(edge.source);
+        const destinationNode = nodesByConnector.get(edge.destination);
         adjacentList[sourceNode.id].outgoing.push(destinationNode.id);
         adjacentList[destinationNode.id].incoming++;
     });
@@ -349,20 +357,17 @@ class NotesModel extends AbstractFcModel {
     }
 }
 class FcModelService {
-    constructor(modelValidation, model, modelChanged, detectChangesSubject, selectedObjects, dropNode, createEdge, edgeAddedCallback, nodeRemovedCallback, edgeRemovedCallback, canvasHtmlElement, svgHtmlElement, noteRemovedCallback) {
+    constructor(modelValidation, model, modelChanged, detectChangesSubject, selectedObjects, dropNode, createEdge, edgeAddedCallback, nodeRemovedCallback, edgeRemovedCallback, canvasHtmlElement, svgHtmlElement, noteRemovedCallback, applyFunction = fn => fn()) {
         this.connectorsRectInfos = {};
         this.nodesHtmlElements = {};
-        this.canvasHtmlElement = null;
         this.dragImage = null;
-        this.svgHtmlElement = null;
         this.debouncer = new Subject();
         this.modelValidation = modelValidation;
-        this.model = model;
         this.modelChanged = modelChanged;
         this.detectChangesSubject = detectChangesSubject;
         this.canvasHtmlElement = canvasHtmlElement;
         this.svgHtmlElement = svgHtmlElement;
-        this.modelValidation.validateModel(this.model);
+        this.setModel(model);
         this.selectedObjects = selectedObjects;
         this.dropNode = dropNode || (() => { });
         this.createEdge = createEdge || ((event, edge) => of({ ...edge, label: 'label' }));
@@ -374,22 +379,38 @@ class FcModelService {
         this.nodes = new NodesModel(this);
         this.edges = new EdgesModel(this);
         this.notes = new NotesModel(this);
-        this.debouncer
+        this.debouncerSubscription = this.debouncer
             .pipe(debounceTime(100))
-            .subscribe(() => this.modelChanged.emit());
+            .subscribe(() => applyFunction(() => this.modelChanged.emit()));
     }
     notifyModelChanged() {
         this.debouncer.next(null);
     }
     detectChanges() {
-        setTimeout(() => {
+        // Every node and connector calls this while rendering, and each timer costs the
+        // host application a change detection cycle, so share a single pending one.
+        if (this.detectChangesTimeout !== undefined) {
+            return;
+        }
+        this.detectChangesTimeout = setTimeout(() => {
+            this.detectChangesTimeout = undefined;
             this.detectChangesSubject.next(null);
         }, 0);
+    }
+    setModel(model) {
+        this.modelValidation.validateModel(model);
+        this.model = model;
+    }
+    destroy() {
+        clearTimeout(this.detectChangesTimeout);
+        this.detectChangesTimeout = undefined;
+        this.debouncerSubscription.unsubscribe();
     }
     selectObject(object) {
         if (this.isEditable()) {
             if (this.selectedObjects.indexOf(object) === -1) {
                 this.selectedObjects.push(object);
+                this.detectChanges();
             }
         }
     }
@@ -400,6 +421,7 @@ class FcModelService {
                 throw new Error('Tried to deselect an unselected object');
             }
             this.selectedObjects.splice(index, 1);
+            this.detectChanges();
         }
     }
     toggleSelectedObject(object) {
@@ -511,6 +533,9 @@ class FcModelService {
     getNodeAtPoint(x, y) {
         for (const node of this.model.nodes) {
             const element = this.nodes.getHtmlElement(node.id);
+            if (!element) {
+                continue;
+            }
             const nodeElementBox = element.getBoundingClientRect();
             if (x >= nodeElementBox.left && x <= nodeElementBox.right
                 && y >= nodeElementBox.top && y <= nodeElementBox.bottom) {
@@ -521,7 +546,7 @@ class FcModelService {
     }
     getEdgeAtPoint(x, y) {
         const element = document.elementFromPoint(x, y);
-        const id = element.id;
+        const id = element?.id;
         let edgeIndex = -1;
         if (id) {
             if (id.startsWith('fc-edge-path-')) {
@@ -539,6 +564,9 @@ class FcModelService {
     selectAllInRect(rectBox) {
         this.model.nodes.forEach((value) => {
             const element = this.nodes.getHtmlElement(value.id);
+            if (!element) {
+                return;
+            }
             const nodeElementBox = element.getBoundingClientRect();
             if (!value.readonly) {
                 const x = nodeElementBox.left + nodeElementBox.width / 2;
@@ -619,123 +647,6 @@ class FcModelService {
 /// SPDX-FileCopyrightText: Copyright 2016 ThingsBoard, Inc.
 /// SPDX-License-Identifier: Apache-2.0
 ///
-class FcModelValidationService {
-    validateModel(model) {
-        this.validateNodes(model.nodes);
-        this._validateEdges(model.edges, model.nodes);
-        return model;
-    }
-    validateNodes(nodes) {
-        const ids = [];
-        nodes.forEach((node) => {
-            this.validateNode(node);
-            if (ids.indexOf(node.id) !== -1) {
-                throw new ModelvalidationError('Id not unique.');
-            }
-            ids.push(node.id);
-        });
-        const connectorIds = [];
-        nodes.forEach((node) => {
-            node.connectors.forEach((connector) => {
-                if (connectorIds.indexOf(connector.id) !== -1) {
-                    throw new ModelvalidationError('Id not unique.');
-                }
-                connectorIds.push(connector.id);
-            });
-        });
-        return nodes;
-    }
-    validateNode(node) {
-        if (node.id === undefined) {
-            throw new ModelvalidationError('Id not valid.');
-        }
-        if (typeof node.name !== 'string') {
-            throw new ModelvalidationError('Name not valid.');
-        }
-        if (typeof node.x !== 'number' || node.x < 0 || Math.round(node.x) !== node.x) {
-            throw new ModelvalidationError('Coordinates not valid.');
-        }
-        if (typeof node.y !== 'number' || node.y < 0 || Math.round(node.y) !== node.y) {
-            throw new ModelvalidationError('Coordinates not valid.');
-        }
-        if (!Array.isArray(node.connectors)) {
-            throw new ModelvalidationError('Connectors not valid.');
-        }
-        node.connectors.forEach((connector) => {
-            this.validateConnector(connector);
-        });
-        return node;
-    }
-    _validateEdges(edges, nodes) {
-        edges.forEach((edge) => {
-            this._validateEdge(edge, nodes);
-        });
-        edges.forEach((edge1, index1) => {
-            edges.forEach((edge2, index2) => {
-                if (index1 !== index2) {
-                    if ((edge1.source === edge2.source && edge1.destination === edge2.destination) ||
-                        (edge1.source === edge2.destination && edge1.destination === edge2.source)) {
-                        throw new ModelvalidationError('Duplicated edge.');
-                    }
-                }
-            });
-        });
-        if (fcTopSort({ nodes, edges }) === null) {
-            throw new ModelvalidationError('Graph has a circle.');
-        }
-        return edges;
-    }
-    validateEdges(edges, nodes) {
-        this.validateNodes(nodes);
-        return this._validateEdges(edges, nodes);
-    }
-    _validateEdge(edge, nodes) {
-        if (edge.source === undefined) {
-            throw new ModelvalidationError('Source not valid.');
-        }
-        if (edge.destination === undefined) {
-            throw new ModelvalidationError('Destination not valid.');
-        }
-        if (edge.source === edge.destination) {
-            throw new ModelvalidationError('Edge with same source and destination connectors.');
-        }
-        const sourceNode = nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.source))[0];
-        if (sourceNode === undefined) {
-            throw new ModelvalidationError('Source not valid.');
-        }
-        const destinationNode = nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.destination))[0];
-        if (destinationNode === undefined) {
-            throw new ModelvalidationError('Destination not valid.');
-        }
-        if (sourceNode === destinationNode) {
-            throw new ModelvalidationError('Edge with same source and destination nodes.');
-        }
-        return edge;
-    }
-    validateEdge(edge, nodes) {
-        this.validateNodes(nodes);
-        return this._validateEdge(edge, nodes);
-    }
-    validateConnector(connector) {
-        if (connector.id === undefined) {
-            throw new ModelvalidationError('Id not valid.');
-        }
-        if (connector.type === undefined || connector.type === null || typeof connector.type !== 'string') {
-            throw new ModelvalidationError('Type not valid.');
-        }
-        return connector;
-    }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcModelValidationService, deps: [], target: i0.ɵɵFactoryTarget.Injectable }); }
-    static { this.ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcModelValidationService }); }
-}
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcModelValidationService, decorators: [{
-            type: Injectable
-        }] });
-
-///
-/// SPDX-FileCopyrightText: Copyright 2016 ThingsBoard, Inc.
-/// SPDX-License-Identifier: Apache-2.0
-///
 const regex = /(auto|scroll)/;
 const style = (node, prop) => getComputedStyle(node, null).getPropertyValue(prop);
 const scroll = (node) => regex.test(style(node, 'overflow') +
@@ -751,7 +662,7 @@ const nodeDropScope = {
     dropElement: null
 };
 class FcNodeDraggingService {
-    constructor(modelService, applyFunction, automaticResize, dragAnimation) {
+    constructor(modelService, applyFunction, renderFunction, automaticResize, dragAnimation) {
         this.nodeDraggingScope = {
             shadowDragStarted: false,
             dropElement: null,
@@ -768,6 +679,7 @@ class FcNodeDraggingService {
         this.automaticResize = automaticResize;
         this.dragAnimation = dragAnimation;
         this.applyFunction = applyFunction;
+        this.renderFunction = renderFunction;
         this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
     }
     getCoordinate(coordinate, max) {
@@ -780,6 +692,24 @@ class FcNodeDraggingService {
     }
     getYCoordinate(y) {
         return this.getCoordinate(y, this.modelService.canvasHtmlElement.offsetHeight);
+    }
+    getCanvasOffset() {
+        const box = this.modelService.canvasHtmlElement.getBoundingClientRect();
+        return { left: box.left + window.scrollX, top: box.top + window.scrollY };
+    }
+    createShadowElement(node, nodeElement) {
+        const label = document.createElement('p');
+        label.style.padding = '0 15px';
+        label.textContent = node.name;
+        const innerNode = document.createElement('div');
+        innerNode.className = 'innerNode';
+        innerNode.style.backgroundColor = nodeElement.firstElementChild.style.backgroundColor;
+        innerNode.appendChild(label);
+        const shadowElement = document.createElement('div');
+        shadowElement.style.position = 'absolute';
+        shadowElement.style.opacity = '0.7';
+        shadowElement.appendChild(innerNode);
+        return shadowElement;
     }
     compensateScrollDrift() {
         const scrollDx = this.scrollParent.scrollLeft - this.lastScrollLeft;
@@ -822,29 +752,29 @@ class FcNodeDraggingService {
         if (this.modelService.nodes.isSelected(node)) {
             const selectedNodes = this.modelService.nodes.getSelectedNodes();
             for (const selectedNode of selectedNodes) {
-                const element = $(this.modelService.nodes.getHtmlElement(selectedNode.id));
-                elements.push(element);
-                nodes.push(selectedNode);
+                const element = this.modelService.nodes.getHtmlElement(selectedNode.id);
+                if (element) {
+                    elements.push(element);
+                    nodes.push(selectedNode);
+                }
             }
         }
         else {
-            elements.push($(event.target));
+            elements.push(event.target);
             nodes.push(node);
         }
         const offsetsX = [];
         const offsetsY = [];
         for (const element of elements) {
-            offsetsX.push(parseInt(element.css('left'), 10) - event.clientX);
-            offsetsY.push(parseInt(element.css('top'), 10) - event.clientY);
+            const style = getComputedStyle(element);
+            offsetsX.push(parseInt(style.left, 10) - event.clientX);
+            offsetsY.push(parseInt(style.top, 10) - event.clientY);
         }
         const originalEvent = event.originalEvent || event;
         if (this.modelService.isDropSource()) {
-            if (nodeDropScope.dropElement) {
-                nodeDropScope.dropElement.parentNode.removeChild(nodeDropScope.dropElement);
-                nodeDropScope.dropElement = null;
-            }
-            nodeDropScope.dropElement = elements[0][0].cloneNode(true);
-            const offset = $(this.modelService.canvasHtmlElement).offset();
+            this.removeDropElement();
+            nodeDropScope.dropElement = elements[0].cloneNode(true);
+            const offset = this.getCanvasOffset();
             nodeDropScope.dropElement.offsetInfo = {
                 offsetX: Math.round(offsetsX[0] + offset.left),
                 offsetY: Math.round(offsetsY[0] + offset.top)
@@ -879,7 +809,7 @@ class FcNodeDraggingService {
         this.lastScrollTop = this.scrollParent.scrollTop;
         this.nodeDraggingScope.draggedNodes = nodes;
         for (let i = 0; i < elements.length; i++) {
-            this.draggedElements.push(elements[i][0]);
+            this.draggedElements.push(elements[i]);
             this.dragOffsets.push({
                 x: offsetsX[i],
                 y: offsetsY[i]
@@ -889,14 +819,11 @@ class FcNodeDraggingService {
             for (let i = 0; i < this.draggedElements.length; i++) {
                 const dragOffset = this.dragOffsets[i];
                 const draggedNode = this.nodeDraggingScope.draggedNodes[i];
-                const shadowElement = $(`<div style="position: absolute; opacity: 0.7; ` +
-                    `top: ${this.getYCoordinate(dragOffset.y + event.clientY)}px; ` +
-                    `left: ${this.getXCoordinate(dragOffset.x + event.clientX)}px; ">` +
-                    `<div class="innerNode"><p style="padding: 0 15px;">${draggedNode.name}</p> </div></div>`);
-                const targetInnerNode = $(this.draggedElements[i]).children()[0];
-                shadowElement.children()[0].style.backgroundColor = targetInnerNode.style.backgroundColor;
+                const shadowElement = this.createShadowElement(draggedNode, this.draggedElements[i]);
+                shadowElement.style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
+                shadowElement.style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
                 this.nodeDraggingScope.shadowElements.push(shadowElement);
-                this.modelService.canvasHtmlElement.appendChild(this.nodeDraggingScope.shadowElements[i][0]);
+                this.modelService.canvasHtmlElement.appendChild(shadowElement);
             }
         }
         originalEvent.dataTransfer.setData('text', 'Just to support firefox');
@@ -923,6 +850,18 @@ class FcNodeDraggingService {
             }
         }
     }
+    destroy() {
+        // The browser does not send dragend to a node that is already removed from the page.
+        if (this.modelService.isDropSource()) {
+            this.removeDropElement();
+        }
+    }
+    removeDropElement() {
+        if (nodeDropScope.dropElement) {
+            nodeDropScope.dropElement.remove();
+            nodeDropScope.dropElement = null;
+        }
+    }
     drop(event) {
         if (this.modelService.isDropSource()) {
             event.preventDefault();
@@ -941,7 +880,7 @@ class FcNodeDraggingService {
                 if (this.modelService.canvasHtmlElement.id &&
                     this.modelService.canvasHtmlElement.id === dropNodeInfo.dropTargetId) {
                     dropNode = dropNodeInfo.node;
-                    const offset = $(this.modelService.canvasHtmlElement).offset();
+                    const offset = this.getCanvasOffset();
                     const x = event.clientX - offset.left;
                     const y = event.clientY - offset.top;
                     dropNode.x = Math.round(this.getXCoordinate(dropNodeInfo.offsetX + x));
@@ -994,7 +933,7 @@ class FcNodeDraggingService {
         this.compensateScrollDrift();
         if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
             if (this.nodeDraggingScope.draggedNodes.length) {
-                return this.applyFunction(() => {
+                return this.renderFunction(() => {
                     for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
                         const draggedNode = this.nodeDraggingScope.draggedNodes[i];
                         const dragOffset = this.dragOffsets[i];
@@ -1021,8 +960,8 @@ class FcNodeDraggingService {
                 for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
                     const draggedNode = this.nodeDraggingScope.draggedNodes[i];
                     const dragOffset = this.dragOffsets[i];
-                    this.nodeDraggingScope.shadowElements[i].css('left', this.getXCoordinate(dragOffset.x + event.clientX) + 'px');
-                    this.nodeDraggingScope.shadowElements[i].css('top', this.getYCoordinate(dragOffset.y + event.clientY) + 'px');
+                    this.nodeDraggingScope.shadowElements[i].style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
+                    this.nodeDraggingScope.shadowElements[i].style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
                     this.resizeCanvas(draggedNode, this.draggedElements[i]);
                 }
                 event.preventDefault();
@@ -1031,10 +970,7 @@ class FcNodeDraggingService {
     }
     dragend(_event) {
         this.applyFunction(() => {
-            if (nodeDropScope.dropElement) {
-                nodeDropScope.dropElement.parentNode.removeChild(nodeDropScope.dropElement);
-                nodeDropScope.dropElement = null;
-            }
+            this.removeDropElement();
             if (this.modelService.isDropSource()) {
                 return;
             }
@@ -1042,9 +978,9 @@ class FcNodeDraggingService {
                 for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
                     const draggedNode = this.nodeDraggingScope.draggedNodes[i];
                     const shadowElement = this.nodeDraggingScope.shadowElements[i];
-                    draggedNode.x = parseInt(shadowElement.css('left').replace('px', ''), 10);
-                    draggedNode.y = parseInt(shadowElement.css('top').replace('px', ''), 10);
-                    this.modelService.canvasHtmlElement.removeChild(shadowElement[0]);
+                    draggedNode.x = parseInt(shadowElement.style.left, 10);
+                    draggedNode.y = parseInt(shadowElement.style.top, 10);
+                    this.modelService.canvasHtmlElement.removeChild(shadowElement);
                 }
                 this.nodeDraggingScope.shadowElements.length = 0;
                 this.modelService.notifyModelChanged();
@@ -1076,7 +1012,7 @@ const NOTE_MIN_WIDTH = 80;
 const NOTE_MIN_HEIGHT = 60;
 const DRAG_THRESHOLD = 4;
 class FcNoteDraggingService {
-    constructor(modelService, applyFunction, automaticResize) {
+    constructor(modelService, applyFunction, renderFunction, runOutsideFunction, automaticResize) {
         this.state = {
             mode: NoteDragMode.None,
             pendingNote: null,
@@ -1095,6 +1031,8 @@ class FcNoteDraggingService {
         this.modelService = modelService;
         this.automaticResize = automaticResize;
         this.applyFunction = applyFunction;
+        this.renderFunction = renderFunction;
+        this.runOutsideFunction = runOutsideFunction;
         this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
         this.onMouseMove = this.mousemove.bind(this);
         this.onMouseUp = this.mouseup.bind(this);
@@ -1171,7 +1109,10 @@ class FcNoteDraggingService {
             startWidth: 0,
             startHeight: 0
         };
-        document.addEventListener('mousemove', this.onMouseMove);
+        this.listen();
+    }
+    listen() {
+        this.runOutsideFunction(() => document.addEventListener('mousemove', this.onMouseMove));
         document.addEventListener('mouseup', this.onMouseUp);
     }
     commitMove(event) {
@@ -1237,8 +1178,7 @@ class FcNoteDraggingService {
             startWidth: note.width,
             startHeight: note.height
         };
-        document.addEventListener('mousemove', this.onMouseMove);
-        document.addEventListener('mouseup', this.onMouseUp);
+        this.listen();
     }
     mousemove(event) {
         if (this.state.mode === NoteDragMode.Pending) {
@@ -1248,12 +1188,12 @@ class FcNoteDraggingService {
                 // Threshold crossed — commit selection and switch to Move.
                 // Offsets are computed from this event so the note starts tracking
                 // from its current canvas position without any visual jump.
-                this.applyFunction(() => this.commitMove(event));
+                this.applyFunction(() => this.renderFunction(() => this.commitMove(event)));
             }
             return;
         }
         this.updateScroll(event);
-        this.applyFunction(() => {
+        this.renderFunction(() => {
             const dx = event.clientX - this.state.startMouseX;
             const dy = event.clientY - this.state.startMouseY;
             if (this.state.mode === NoteDragMode.Move) {
@@ -1313,10 +1253,13 @@ class FcNoteDraggingService {
             }
         });
     }
-    mouseup(_event) {
+    destroy() {
         document.removeEventListener('mousemove', this.onMouseMove);
         document.removeEventListener('mouseup', this.onMouseUp);
-        this.applyFunction(() => {
+    }
+    mouseup(_event) {
+        this.destroy();
+        this.applyFunction(() => this.renderFunction(() => {
             if (this.state.mode !== NoteDragMode.Pending) {
                 this.modelService.notifyModelChanged();
             }
@@ -1327,57 +1270,12 @@ class FcNoteDraggingService {
             this.state.nodes = [];
             this.state.nodeOffsets = [];
             this.state.resizeNote = null;
-        });
+        }));
     }
 }
-
-///
-/// SPDX-FileCopyrightText: Copyright 2016 ThingsBoard, Inc.
-/// SPDX-License-Identifier: Apache-2.0
-///
-class FcEdgeDrawingService {
-    getEdgeDAttribute(pt1, pt2, style) {
-        let dAddribute = `M ${pt1.x}, ${pt1.y} `;
-        if (style === FlowchartConstants.curvedStyle) {
-            const sourceTangent = this.computeEdgeSourceTangent(pt1, pt2);
-            const destinationTangent = this.computeEdgeDestinationTangent(pt1, pt2);
-            dAddribute += `C ${sourceTangent.x}, ${sourceTangent.y} ${(destinationTangent.x - 50)}, ${destinationTangent.y} ${pt2.x}, ${pt2.y}`;
-        }
-        else {
-            dAddribute += `L ${pt2.x}, ${pt2.y}`;
-        }
-        return dAddribute;
-    }
-    getEdgeCenter(pt1, pt2) {
-        return {
-            x: (pt1.x + pt2.x) / 2,
-            y: (pt1.y + pt2.y) / 2
-        };
-    }
-    computeEdgeTangentOffset(pt1, pt2) {
-        return (pt2.y - pt1.y) / 2;
-    }
-    computeEdgeSourceTangent(pt1, pt2) {
-        return {
-            x: pt1.x,
-            y: pt1.y + this.computeEdgeTangentOffset(pt1, pt2)
-        };
-    }
-    computeEdgeDestinationTangent(pt1, pt2) {
-        return {
-            x: pt2.x,
-            y: pt2.y - this.computeEdgeTangentOffset(pt1, pt2)
-        };
-    }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcEdgeDrawingService, deps: [], target: i0.ɵɵFactoryTarget.Injectable }); }
-    static { this.ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcEdgeDrawingService }); }
-}
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcEdgeDrawingService, decorators: [{
-            type: Injectable
-        }] });
 
 class FcEdgeDraggingService {
-    constructor(modelValidation, edgeDrawingService, modelService, model, isValidEdgeCallback, applyFunction, dragAnimation, edgeStyle) {
+    constructor(modelValidation, edgeDrawingService, modelService, isValidEdgeCallback, applyFunction, renderFunction, dragAnimation, edgeStyle) {
         this.edgeDragging = {
             isDragging: false,
             dragPoint1: null,
@@ -1385,17 +1283,20 @@ class FcEdgeDraggingService {
             shadowDragStarted: false
         };
         this.draggedEdgeSource = null;
-        this.dragOffset = {};
+        this.dragOffset = { x: 0, y: 0 };
         this.destinationHtmlElement = null;
         this.oldDisplayStyle = '';
         this.modelValidation = modelValidation;
         this.edgeDrawingService = edgeDrawingService;
         this.modelService = modelService;
-        this.model = model;
         this.isValidEdgeCallback = isValidEdgeCallback || (() => true);
         this.applyFunction = applyFunction;
+        this.renderFunction = renderFunction;
         this.dragAnimation = dragAnimation;
         this.edgeStyle = edgeStyle;
+    }
+    get model() {
+        return this.modelService.model;
     }
     dragstart(event, connector) {
         let swapConnector;
@@ -1451,16 +1352,24 @@ class FcEdgeDraggingService {
         }
         if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
             if (this.edgeDragging.gElement === undefined) {
-                this.edgeDragging.gElement = $(document.querySelectorAll('.shadow-svg-class'));
-                this.edgeDragging.pathElement = $(document.querySelectorAll('.shadow-svg-class')).find('path');
-                this.edgeDragging.circleElement = $(document.querySelectorAll('.shadow-svg-class')).find('circle');
+                // The template always renders this group when the shadow animation is used.
+                const gElement = canvas.querySelector('.shadow-svg-class');
+                this.edgeDragging.gElement = gElement;
+                this.edgeDragging.pathElement = gElement.querySelector('path');
+                this.edgeDragging.circleElement = gElement.querySelector('circle');
             }
-            this.edgeDragging.gElement.css('display', 'block');
-            this.edgeDragging.pathElement.attr('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-            this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-            this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+            this.edgeDragging.gElement.style.display = 'block';
+            this.updateShadowEdge();
         }
         event.stopPropagation();
+    }
+    updateShadowEdge() {
+        const { pathElement, circleElement } = this.edgeDragging;
+        const dragPoint1 = this.edgeDragging.dragPoint1;
+        const dragPoint2 = this.edgeDragging.dragPoint2;
+        pathElement.setAttribute('d', this.edgeDrawingService.getEdgeDAttribute(dragPoint1, dragPoint2, this.edgeStyle));
+        circleElement.setAttribute('cx', `${dragPoint2.x}`);
+        circleElement.setAttribute('cy', `${dragPoint2.y}`);
     }
     dragover(event) {
         if (this.edgeDragging.isDragging) {
@@ -1477,12 +1386,10 @@ class FcEdgeDraggingService {
                     x: event.clientX + this.dragOffset.x,
                     y: event.clientY + this.dragOffset.y
                 };
-                this.edgeDragging.pathElement.attr('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-                this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-                this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+                this.updateShadowEdge();
             }
             else if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
-                return this.applyFunction(() => {
+                return this.renderFunction(() => {
                     if (this.destinationHtmlElement !== null) {
                         this.destinationHtmlElement.style.display = this.oldDisplayStyle;
                     }
@@ -1542,9 +1449,7 @@ class FcEdgeDraggingService {
                 if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
                     this.edgeDragging.magnetActive = true;
                     this.edgeDragging.dragPoint2 = this.modelService.connectors.getCenteredCoord(connector.id);
-                    this.edgeDragging.pathElement.attr('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-                    this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-                    this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+                    this.updateShadowEdge();
                     event.preventDefault();
                     event.stopPropagation();
                     return false;
@@ -1565,14 +1470,14 @@ class FcEdgeDraggingService {
             this.edgeDragging.isDragging = false;
             this.edgeDragging.dragPoint1 = null;
             this.edgeDragging.dragPoint2 = null;
-            this.edgeDragging.dragLabel = null;
+            this.edgeDragging.dragLabel = undefined;
             event.stopPropagation();
             if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
-                this.edgeDragging.gElement.css('display', 'none');
+                this.edgeDragging.gElement.style.display = 'none';
             }
             if (this.edgeDragging.prevEdge) {
                 const edge = this.edgeDragging.prevEdge;
-                this.edgeDragging.prevEdge = null;
+                this.edgeDragging.prevEdge = undefined;
                 this.applyFunction(() => {
                     this.modelService.edges.putEdge(edge);
                 });
@@ -1596,7 +1501,7 @@ class FcEdgeDraggingService {
                 }
             }
             if (this.isValidEdgeCallback(this.draggedEdgeSource, targetConnector)) {
-                this.edgeDragging.prevEdge = null;
+                this.edgeDragging.prevEdge = undefined;
                 this.modelService.edges._addEdge(event, this.draggedEdgeSource, targetConnector, this.edgeDragging.dragLabel);
                 event.stopPropagation();
                 event.preventDefault();
@@ -1651,68 +1556,69 @@ class FcRectangleSelectService {
             y1: 0,
             y2: 0
         };
+        this.onDocumentMouseUp = (e) => this.mouseup(e);
         this.modelService = modelService;
         this.selectElement = selectElement;
-        this.$canvasElement = $(this.modelService.canvasHtmlElement);
-        this.$scrollParent = $(scrollparent(this.modelService.canvasHtmlElement));
+        this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
         this.applyFunction = applyFunction;
     }
     mousedown(e) {
         if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
             && this.selectElement.hidden) {
             this.selectElement.hidden = false;
-            const offset = this.$canvasElement.offset();
-            this.selectRect.x1 = Math.round(e.pageX - offset.left);
-            this.selectRect.y1 = Math.round(e.pageY - offset.top);
+            const canvasBox = this.modelService.canvasHtmlElement.getBoundingClientRect();
+            this.selectRect.x1 = Math.round(e.clientX - canvasBox.left);
+            this.selectRect.y1 = Math.round(e.clientY - canvasBox.top);
             this.selectRect.x2 = this.selectRect.x1;
             this.selectRect.y2 = this.selectRect.y1;
             this.updateSelectRect();
+            // The button may be released outside the canvas, where its own handler does not fire.
+            document.addEventListener('mouseup', this.onDocumentMouseUp, true);
         }
     }
     mousemove(e) {
         if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
             && !this.selectElement.hidden) {
-            const offset = this.$canvasElement.offset();
-            this.selectRect.x2 = Math.round(e.pageX - offset.left);
-            this.selectRect.y2 = Math.round(e.pageY - offset.top);
-            this.updateScroll(offset);
+            const canvasBox = this.modelService.canvasHtmlElement.getBoundingClientRect();
+            this.selectRect.x2 = Math.round(e.clientX - canvasBox.left);
+            this.selectRect.y2 = Math.round(e.clientY - canvasBox.top);
+            this.updateScroll(canvasBox);
             this.updateSelectRect();
         }
     }
-    updateScroll(offset) {
-        const rect = this.$scrollParent[0].getBoundingClientRect();
-        const bottom = rect.bottom - offset.top;
-        const right = rect.right - offset.left;
-        const top = rect.top - offset.top;
-        const left = rect.left - offset.left;
+    updateScroll(canvasBox) {
+        const rect = this.scrollParent.getBoundingClientRect();
+        const bottom = rect.bottom - canvasBox.top;
+        const right = rect.right - canvasBox.left;
+        const top = rect.top - canvasBox.top;
+        const left = rect.left - canvasBox.left;
         if (this.selectRect.y2 - top < 25) {
             const topScroll = 25 - (this.selectRect.y2 - top);
-            const scroll = this.$scrollParent.scrollTop();
-            this.$scrollParent.scrollTop(scroll - topScroll);
+            this.scrollParent.scrollTop -= topScroll;
         }
         else if (bottom - this.selectRect.y2 < 40) {
             const bottomScroll = 40 - (bottom - this.selectRect.y2);
-            const scroll = this.$scrollParent.scrollTop();
-            this.$scrollParent.scrollTop(scroll + bottomScroll);
+            this.scrollParent.scrollTop += bottomScroll;
         }
         if (this.selectRect.x2 - left < 25) {
             const leftScroll = 25 - (this.selectRect.x2 - left);
-            const scroll = this.$scrollParent.scrollLeft();
-            this.$scrollParent.scrollLeft(scroll - leftScroll);
+            this.scrollParent.scrollLeft -= leftScroll;
         }
         else if (right - this.selectRect.x2 < 40) {
             const rightScroll = 40 - (right - this.selectRect.x2);
-            const scroll = this.$scrollParent.scrollLeft();
-            this.$scrollParent.scrollLeft(scroll + rightScroll);
+            this.scrollParent.scrollLeft += rightScroll;
         }
     }
     mouseup(e) {
-        if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
-            && !this.selectElement.hidden) {
+        if (e.button === 0 && !this.selectElement.hidden) {
+            document.removeEventListener('mouseup', this.onDocumentMouseUp, true);
             const rectBox = this.selectElement.getBoundingClientRect();
             this.selectElement.hidden = true;
             this.selectObjects(rectBox);
         }
+    }
+    destroy() {
+        document.removeEventListener('mouseup', this.onDocumentMouseUp, true);
     }
     updateSelectRect() {
         const x3 = Math.min(this.selectRect.x1, this.selectRect.x2);
@@ -1730,6 +1636,171 @@ class FcRectangleSelectService {
         });
     }
 }
+
+///
+/// SPDX-FileCopyrightText: Copyright 2016 ThingsBoard, Inc.
+/// SPDX-License-Identifier: Apache-2.0
+///
+class FcModelValidationService {
+    validateModel(model) {
+        this.validateNodes(model.nodes);
+        this._validateEdges(model.edges, model.nodes);
+        return model;
+    }
+    validateNodes(nodes) {
+        const ids = new Set();
+        nodes.forEach((node) => {
+            this.validateNode(node);
+            if (ids.has(node.id)) {
+                throw new ModelvalidationError('Id not unique.');
+            }
+            ids.add(node.id);
+        });
+        const connectorIds = new Set();
+        nodes.forEach((node) => {
+            node.connectors.forEach((connector) => {
+                if (connectorIds.has(connector.id)) {
+                    throw new ModelvalidationError('Id not unique.');
+                }
+                connectorIds.add(connector.id);
+            });
+        });
+        return nodes;
+    }
+    validateNode(node) {
+        if (node.id === undefined) {
+            throw new ModelvalidationError('Id not valid.');
+        }
+        if (typeof node.name !== 'string') {
+            throw new ModelvalidationError('Name not valid.');
+        }
+        if (typeof node.x !== 'number' || node.x < 0 || Math.round(node.x) !== node.x) {
+            throw new ModelvalidationError('Coordinates not valid.');
+        }
+        if (typeof node.y !== 'number' || node.y < 0 || Math.round(node.y) !== node.y) {
+            throw new ModelvalidationError('Coordinates not valid.');
+        }
+        if (!Array.isArray(node.connectors)) {
+            throw new ModelvalidationError('Connectors not valid.');
+        }
+        node.connectors.forEach((connector) => {
+            this.validateConnector(connector);
+        });
+        return node;
+    }
+    _validateEdges(edges, nodes) {
+        const nodesByConnector = indexNodesByConnector(nodes);
+        edges.forEach((edge) => {
+            this._validateEdge(edge, nodesByConnector);
+        });
+        const connected = new Map();
+        edges.forEach((edge) => {
+            const source = edge.source;
+            const destination = edge.destination;
+            if (connected.get(source)?.has(destination) || connected.get(destination)?.has(source)) {
+                throw new ModelvalidationError('Duplicated edge.');
+            }
+            if (!connected.has(source)) {
+                connected.set(source, new Set());
+            }
+            connected.get(source).add(destination);
+        });
+        if (fcTopSort({ nodes, edges }) === null) {
+            throw new ModelvalidationError('Graph has a circle.');
+        }
+        return edges;
+    }
+    validateEdges(edges, nodes) {
+        this.validateNodes(nodes);
+        return this._validateEdges(edges, nodes);
+    }
+    _validateEdge(edge, nodesByConnector) {
+        if (edge.source === undefined) {
+            throw new ModelvalidationError('Source not valid.');
+        }
+        if (edge.destination === undefined) {
+            throw new ModelvalidationError('Destination not valid.');
+        }
+        if (edge.source === edge.destination) {
+            throw new ModelvalidationError('Edge with same source and destination connectors.');
+        }
+        const sourceNode = nodesByConnector.get(edge.source);
+        if (sourceNode === undefined) {
+            throw new ModelvalidationError('Source not valid.');
+        }
+        const destinationNode = nodesByConnector.get(edge.destination);
+        if (destinationNode === undefined) {
+            throw new ModelvalidationError('Destination not valid.');
+        }
+        if (sourceNode === destinationNode) {
+            throw new ModelvalidationError('Edge with same source and destination nodes.');
+        }
+        return edge;
+    }
+    validateEdge(edge, nodes) {
+        this.validateNodes(nodes);
+        return this._validateEdge(edge, indexNodesByConnector(nodes));
+    }
+    validateConnector(connector) {
+        if (connector.id === undefined) {
+            throw new ModelvalidationError('Id not valid.');
+        }
+        if (connector.type === undefined || connector.type === null || typeof connector.type !== 'string') {
+            throw new ModelvalidationError('Type not valid.');
+        }
+        return connector;
+    }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcModelValidationService, deps: [], target: i0.ɵɵFactoryTarget.Injectable }); }
+    static { this.ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcModelValidationService }); }
+}
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcModelValidationService, decorators: [{
+            type: Injectable
+        }] });
+
+///
+/// SPDX-FileCopyrightText: Copyright 2016 ThingsBoard, Inc.
+/// SPDX-License-Identifier: Apache-2.0
+///
+class FcEdgeDrawingService {
+    getEdgeDAttribute(pt1, pt2, style) {
+        let dAddribute = `M ${pt1.x}, ${pt1.y} `;
+        if (style === FlowchartConstants.curvedStyle) {
+            const sourceTangent = this.computeEdgeSourceTangent(pt1, pt2);
+            const destinationTangent = this.computeEdgeDestinationTangent(pt1, pt2);
+            dAddribute += `C ${sourceTangent.x}, ${sourceTangent.y} ${(destinationTangent.x - 50)}, ${destinationTangent.y} ${pt2.x}, ${pt2.y}`;
+        }
+        else {
+            dAddribute += `L ${pt2.x}, ${pt2.y}`;
+        }
+        return dAddribute;
+    }
+    getEdgeCenter(pt1, pt2) {
+        return {
+            x: (pt1.x + pt2.x) / 2,
+            y: (pt1.y + pt2.y) / 2
+        };
+    }
+    computeEdgeTangentOffset(pt1, pt2) {
+        return (pt2.y - pt1.y) / 2;
+    }
+    computeEdgeSourceTangent(pt1, pt2) {
+        return {
+            x: pt1.x,
+            y: pt1.y + this.computeEdgeTangentOffset(pt1, pt2)
+        };
+    }
+    computeEdgeDestinationTangent(pt1, pt2) {
+        return {
+            x: pt2.x,
+            y: pt2.y - this.computeEdgeTangentOffset(pt1, pt2)
+        };
+    }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcEdgeDrawingService, deps: [], target: i0.ɵɵFactoryTarget.Injectable }); }
+    static { this.ɵprov = i0.ɵɵngDeclareInjectable({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcEdgeDrawingService }); }
+}
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcEdgeDrawingService, decorators: [{
+            type: Injectable
+        }] });
 
 ///
 /// SPDX-FileCopyrightText: Copyright 2016 ThingsBoard, Inc.
@@ -1758,13 +1829,13 @@ class FcNodeContainerComponent {
         this.userNodeCallbacks.mouseDown = this.userNodeCallbacks.mouseDown || (() => { });
         this.userNodeCallbacks.mouseEnter = this.userNodeCallbacks.mouseEnter || (() => { });
         this.userNodeCallbacks.mouseLeave = this.userNodeCallbacks.mouseLeave || (() => { });
-        const element = $(this.elementRef.nativeElement);
-        element.addClass(FlowchartConstants.nodeClass);
+        const element = this.elementRef.nativeElement;
+        element.classList.add(FlowchartConstants.nodeClass);
         if (!this.node.readonly) {
-            element.attr('draggable', 'true');
+            element.setAttribute('draggable', 'true');
         }
         this.updateNodeClass();
-        this.modelservice.nodes.setHtmlElement(this.node.id, element[0]);
+        this.modelservice.nodes.setHtmlElement(this.node.id, element);
         this.nodeContentContainer.clear();
         const componentRef = this.nodeContentContainer.createComponent(this.nodeComponentConfig.nodeComponentType);
         this.nodeComponent = componentRef.instance;
@@ -1796,11 +1867,11 @@ class FcNodeContainerComponent {
         }
     }
     updateNodeClass() {
-        const element = $(this.elementRef.nativeElement);
-        this.toggleClass(element, FlowchartConstants.selectedClass, this.selected);
-        this.toggleClass(element, FlowchartConstants.editClass, this.edit);
-        this.toggleClass(element, FlowchartConstants.hoverClass, this.underMouse);
-        this.toggleClass(element, FlowchartConstants.draggingClass, this.dragging);
+        const element = this.elementRef.nativeElement;
+        element.classList.toggle(FlowchartConstants.selectedClass, !!this.selected);
+        element.classList.toggle(FlowchartConstants.editClass, !!this.edit);
+        element.classList.toggle(FlowchartConstants.hoverClass, !!this.underMouse);
+        element.classList.toggle(FlowchartConstants.draggingClass, !!this.dragging);
     }
     updateNodeComponent() {
         this.nodeComponent.selected = this.selected;
@@ -1808,14 +1879,6 @@ class FcNodeContainerComponent {
         this.nodeComponent.underMouse = this.underMouse;
         this.nodeComponent.mouseOverConnector = this.mouseOverConnector;
         this.nodeComponent.dragging = this.dragging;
-    }
-    toggleClass(element, clazz, set) {
-        if (set) {
-            element.addClass(clazz);
-        }
-        else {
-            element.removeClass(clazz);
-        }
     }
     mousedown(event) {
         event.stopPropagation();
@@ -1845,10 +1908,10 @@ class FcNodeContainerComponent {
             this.callbacks.nodeMouseOut(event, this.node);
         }
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNodeContainerComponent, deps: [{ token: FC_NODE_COMPONENT_CONFIG }, { token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Component }); }
-    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "14.0.0", version: "20.3.27", type: FcNodeContainerComponent, isStandalone: false, selector: "fc-node", inputs: { callbacks: "callbacks", userNodeCallbacks: "userNodeCallbacks", node: "node", selected: "selected", edit: "edit", underMouse: "underMouse", mouseOverConnector: "mouseOverConnector", modelservice: "modelservice", dragging: "dragging" }, host: { listeners: { "mousedown": "mousedown($event)", "dragstart": "dragstart($event)", "dragend": "dragend($event)", "click": "click($event)", "mouseover": "mouseover($event)", "mouseout": "mouseout($event)" }, properties: { "attr.id": "this.nodeId", "style.top": "this.top", "style.left": "this.left" } }, viewQueries: [{ propertyName: "nodeContentContainer", first: true, predicate: ["nodeContent"], descendants: true, read: ViewContainerRef, static: true }], usesOnChanges: true, ngImport: i0, template: '<ng-template #nodeContent></ng-template>', isInline: true, styles: [":host{position:absolute;z-index:1}:host.fc-dragging{z-index:10}:host ::ng-deep .fc-leftConnectors,:host ::ng-deep .fc-rightConnectors{position:absolute;top:0;height:100%;display:flex;flex-direction:column;z-index:-10}:host ::ng-deep .fc-leftConnectors .fc-magnet,:host ::ng-deep .fc-rightConnectors .fc-magnet{align-items:center}:host ::ng-deep .fc-leftConnectors{left:-20px}:host ::ng-deep .fc-rightConnectors{right:-20px}:host ::ng-deep .fc-magnet{display:flex;flex-grow:1;height:60px;justify-content:center}:host ::ng-deep .fc-connector{width:18px;height:18px;border:10px solid transparent;-moz-background-clip:padding;-webkit-background-clip:padding;background-clip:padding-box;border-radius:50%;background-color:#f7a789;color:#fff;pointer-events:all}:host ::ng-deep .fc-connector.fc-hover{background-color:#000}\n"] }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNodeContainerComponent, deps: [{ token: FC_NODE_COMPONENT_CONFIG }, { token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Component }); }
+    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "14.0.0", version: "20.3.36", type: FcNodeContainerComponent, isStandalone: false, selector: "fc-node", inputs: { callbacks: "callbacks", userNodeCallbacks: "userNodeCallbacks", node: "node", selected: "selected", edit: "edit", underMouse: "underMouse", mouseOverConnector: "mouseOverConnector", modelservice: "modelservice", dragging: "dragging" }, host: { listeners: { "mousedown": "mousedown($event)", "dragstart": "dragstart($event)", "dragend": "dragend($event)", "click": "click($event)", "mouseover": "mouseover($event)", "mouseout": "mouseout($event)" }, properties: { "attr.id": "this.nodeId", "style.top": "this.top", "style.left": "this.left" } }, viewQueries: [{ propertyName: "nodeContentContainer", first: true, predicate: ["nodeContent"], descendants: true, read: ViewContainerRef, static: true }], usesOnChanges: true, ngImport: i0, template: '<ng-template #nodeContent></ng-template>', isInline: true, styles: [":host{position:absolute;z-index:1}:host.fc-dragging{z-index:10}:host ::ng-deep .fc-leftConnectors,:host ::ng-deep .fc-rightConnectors{position:absolute;top:0;height:100%;display:flex;flex-direction:column;z-index:-10}:host ::ng-deep .fc-leftConnectors .fc-magnet,:host ::ng-deep .fc-rightConnectors .fc-magnet{align-items:center}:host ::ng-deep .fc-leftConnectors{left:-20px}:host ::ng-deep .fc-rightConnectors{right:-20px}:host ::ng-deep .fc-magnet{display:flex;flex-grow:1;height:60px;justify-content:center}:host ::ng-deep .fc-connector{width:18px;height:18px;border:10px solid transparent;-moz-background-clip:padding;-webkit-background-clip:padding;background-clip:padding-box;border-radius:50%;background-color:#f7a789;color:#fff;pointer-events:all}:host ::ng-deep .fc-connector.fc-hover{background-color:#000}\n"] }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNodeContainerComponent, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNodeContainerComponent, decorators: [{
             type: Component,
             args: [{ selector: 'fc-node', template: '<ng-template #nodeContent></ng-template>', standalone: false, styles: [":host{position:absolute;z-index:1}:host.fc-dragging{z-index:10}:host ::ng-deep .fc-leftConnectors,:host ::ng-deep .fc-rightConnectors{position:absolute;top:0;height:100%;display:flex;flex-direction:column;z-index:-10}:host ::ng-deep .fc-leftConnectors .fc-magnet,:host ::ng-deep .fc-rightConnectors .fc-magnet{align-items:center}:host ::ng-deep .fc-leftConnectors{left:-20px}:host ::ng-deep .fc-rightConnectors{right:-20px}:host ::ng-deep .fc-magnet{display:flex;flex-grow:1;height:60px;justify-content:center}:host ::ng-deep .fc-connector{width:18px;height:18px;border:10px solid transparent;-moz-background-clip:padding;-webkit-background-clip:padding;background-clip:padding-box;border-radius:50%;background-color:#f7a789;color:#fff;pointer-events:all}:host ::ng-deep .fc-connector.fc-hover{background-color:#000}\n"] }]
         }], ctorParameters: () => [{ type: undefined, decorators: [{
@@ -1917,10 +1980,10 @@ class FcNodeComponent {
     }
     ngOnInit() {
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNodeComponent, deps: [], target: i0.ɵɵFactoryTarget.Directive }); }
-    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.27", type: FcNodeComponent, isStandalone: true, inputs: { callbacks: "callbacks", userNodeCallbacks: "userNodeCallbacks", node: "node", selected: "selected", edit: "edit", underMouse: "underMouse", mouseOverConnector: "mouseOverConnector", modelservice: "modelservice", dragging: "dragging" }, ngImport: i0 }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNodeComponent, deps: [], target: i0.ɵɵFactoryTarget.Directive }); }
+    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.36", type: FcNodeComponent, isStandalone: true, inputs: { callbacks: "callbacks", userNodeCallbacks: "userNodeCallbacks", node: "node", selected: "selected", edit: "edit", underMouse: "underMouse", mouseOverConnector: "mouseOverConnector", modelservice: "modelservice", dragging: "dragging" }, ngImport: i0 }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNodeComponent, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNodeComponent, decorators: [{
             type: Directive
         }], propDecorators: { callbacks: [{
                 type: Input
@@ -2030,12 +2093,12 @@ class FcNoteContainerComponent {
     }
     mouseenter(event) {
         if (!this.note.readonly && this.userNoteCallbacks) {
-            this.userNoteCallbacks.mouseEnter(event, this.note);
+            this.userNoteCallbacks.mouseEnter?.(event, this.note);
         }
     }
     mouseleave(event) {
         if (!this.note.readonly && this.userNoteCallbacks) {
-            this.userNoteCallbacks.mouseLeave(event, this.note);
+            this.userNoteCallbacks.mouseLeave?.(event, this.note);
         }
     }
     startResize(event, mode) {
@@ -2046,10 +2109,10 @@ class FcNoteContainerComponent {
     get noteDragMode() {
         return NoteDragMode;
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNoteContainerComponent, deps: [{ token: FC_NOTE_COMPONENT_CONFIG }, { token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Component }); }
-    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "14.0.0", version: "20.3.27", type: FcNoteContainerComponent, isStandalone: false, selector: "fc-note", inputs: { note: "note", modelservice: "modelservice", noteDraggingService: "noteDraggingService", userNoteCallbacks: "userNoteCallbacks", selected: "selected", edit: "edit", dragging: "dragging" }, host: { listeners: { "mousedown": "mousedown($event)", "click": "click($event)", "mouseenter": "mouseenter($event)", "mouseleave": "mouseleave($event)" }, properties: { "attr.id": "this.noteId", "style.top": "this.top", "style.left": "this.left", "style.width": "this.width", "style.height": "this.height" } }, viewQueries: [{ propertyName: "noteContentContainer", first: true, predicate: ["noteContent"], descendants: true, read: ViewContainerRef, static: true }], usesOnChanges: true, ngImport: i0, template: "<div class=\"fc-note-content-wrapper\">\n  <ng-template #noteContent></ng-template>\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-h fc-note-resize-n\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeN)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-ne\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeNE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-v fc-note-resize-e\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-se\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeSE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-h fc-note-resize-s\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeS)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-sw\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeSW)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-v fc-note-resize-w\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeW)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-nw\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeNW)\">\n</div>\n", styles: [":host{position:absolute;z-index:0;box-sizing:border-box;display:block;cursor:move;-webkit-user-select:none;user-select:none}:host.fc-dragging{opacity:.85}:host.fc-selected{box-shadow:0 0 0 3px #00000059}:host .fc-note-content-wrapper{position:relative;z-index:0;width:100%;height:100%}:host .fc-note-resize-handle{position:absolute;z-index:10}:host .fc-note-resize-corner{width:14px;height:14px}:host .fc-note-resize-edge-h{left:14px;right:14px;height:8px}:host .fc-note-resize-edge-v{top:14px;bottom:14px;width:8px}:host .fc-note-resize-nw{top:0;left:0;cursor:nw-resize}:host .fc-note-resize-ne{top:0;right:0;cursor:ne-resize}:host .fc-note-resize-se{bottom:0;right:0;cursor:se-resize}:host .fc-note-resize-sw{bottom:0;left:0;cursor:sw-resize}:host .fc-note-resize-n{top:0;cursor:n-resize}:host .fc-note-resize-s{bottom:0;cursor:s-resize}:host .fc-note-resize-e{right:0;cursor:e-resize}:host .fc-note-resize-w{left:0;cursor:w-resize}\n"] }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNoteContainerComponent, deps: [{ token: FC_NOTE_COMPONENT_CONFIG }, { token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Component }); }
+    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "14.0.0", version: "20.3.36", type: FcNoteContainerComponent, isStandalone: false, selector: "fc-note", inputs: { note: "note", modelservice: "modelservice", noteDraggingService: "noteDraggingService", userNoteCallbacks: "userNoteCallbacks", selected: "selected", edit: "edit", dragging: "dragging" }, host: { listeners: { "mousedown": "mousedown($event)", "click": "click($event)", "mouseenter": "mouseenter($event)", "mouseleave": "mouseleave($event)" }, properties: { "attr.id": "this.noteId", "style.top": "this.top", "style.left": "this.left", "style.width": "this.width", "style.height": "this.height" } }, viewQueries: [{ propertyName: "noteContentContainer", first: true, predicate: ["noteContent"], descendants: true, read: ViewContainerRef, static: true }], usesOnChanges: true, ngImport: i0, template: "<div class=\"fc-note-content-wrapper\">\n  <ng-template #noteContent></ng-template>\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-h fc-note-resize-n\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeN)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-ne\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeNE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-v fc-note-resize-e\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-se\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeSE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-h fc-note-resize-s\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeS)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-sw\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeSW)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-v fc-note-resize-w\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeW)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-nw\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeNW)\">\n</div>\n", styles: [":host{position:absolute;z-index:0;box-sizing:border-box;display:block;cursor:move;-webkit-user-select:none;user-select:none}:host.fc-dragging{opacity:.85}:host.fc-selected{box-shadow:0 0 0 3px #00000059}:host .fc-note-content-wrapper{position:relative;z-index:0;width:100%;height:100%}:host .fc-note-resize-handle{position:absolute;z-index:10}:host .fc-note-resize-corner{width:14px;height:14px}:host .fc-note-resize-edge-h{left:14px;right:14px;height:8px}:host .fc-note-resize-edge-v{top:14px;bottom:14px;width:8px}:host .fc-note-resize-nw{top:0;left:0;cursor:nw-resize}:host .fc-note-resize-ne{top:0;right:0;cursor:ne-resize}:host .fc-note-resize-se{bottom:0;right:0;cursor:se-resize}:host .fc-note-resize-sw{bottom:0;left:0;cursor:sw-resize}:host .fc-note-resize-n{top:0;cursor:n-resize}:host .fc-note-resize-s{bottom:0;cursor:s-resize}:host .fc-note-resize-e{right:0;cursor:e-resize}:host .fc-note-resize-w{left:0;cursor:w-resize}\n"] }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNoteContainerComponent, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNoteContainerComponent, decorators: [{
             type: Component,
             args: [{ selector: 'fc-note', standalone: false, template: "<div class=\"fc-note-content-wrapper\">\n  <ng-template #noteContent></ng-template>\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-h fc-note-resize-n\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeN)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-ne\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeNE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-v fc-note-resize-e\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-se\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeSE)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-h fc-note-resize-s\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeS)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-sw\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeSW)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-edge-v fc-note-resize-w\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeW)\">\n</div>\n<div class=\"fc-note-resize-handle fc-note-resize-corner fc-note-resize-nw\"\n     (mousedown)=\"startResize($event, noteDragMode.ResizeNW)\">\n</div>\n", styles: [":host{position:absolute;z-index:0;box-sizing:border-box;display:block;cursor:move;-webkit-user-select:none;user-select:none}:host.fc-dragging{opacity:.85}:host.fc-selected{box-shadow:0 0 0 3px #00000059}:host .fc-note-content-wrapper{position:relative;z-index:0;width:100%;height:100%}:host .fc-note-resize-handle{position:absolute;z-index:10}:host .fc-note-resize-corner{width:14px;height:14px}:host .fc-note-resize-edge-h{left:14px;right:14px;height:8px}:host .fc-note-resize-edge-v{top:14px;bottom:14px;width:8px}:host .fc-note-resize-nw{top:0;left:0;cursor:nw-resize}:host .fc-note-resize-ne{top:0;right:0;cursor:ne-resize}:host .fc-note-resize-se{bottom:0;right:0;cursor:se-resize}:host .fc-note-resize-sw{bottom:0;left:0;cursor:sw-resize}:host .fc-note-resize-n{top:0;cursor:n-resize}:host .fc-note-resize-s{bottom:0;cursor:s-resize}:host .fc-note-resize-e{right:0;cursor:e-resize}:host .fc-note-resize-w{left:0;cursor:w-resize}\n"] }]
         }], ctorParameters: () => [{ type: undefined, decorators: [{
@@ -2105,10 +2168,10 @@ class FcNoteComponent {
         this.flowchartConstants = FlowchartConstants;
     }
     ngOnInit() { }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNoteComponent, deps: [], target: i0.ɵɵFactoryTarget.Directive }); }
-    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.27", type: FcNoteComponent, isStandalone: true, inputs: { note: "note", selected: "selected", edit: "edit", modelservice: "modelservice", userNoteCallbacks: "userNoteCallbacks" }, ngImport: i0 }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNoteComponent, deps: [], target: i0.ɵɵFactoryTarget.Directive }); }
+    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.36", type: FcNoteComponent, isStandalone: true, inputs: { note: "note", selected: "selected", edit: "edit", modelservice: "modelservice", userNoteCallbacks: "userNoteCallbacks" }, ngImport: i0 }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcNoteComponent, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcNoteComponent, decorators: [{
             type: Directive
         }], propDecorators: { note: [{
                 type: Input
@@ -2144,11 +2207,13 @@ class NgxFlowchartComponent {
         this.edgesDiffer = this.differs.find([]).create((_index, item) => item);
         this.notesDiffer = this.differs.find([]).create((_index, item) => item);
         this.detectChangesSubject = new Subject();
+        this.mousemoveListener = (event) => this.mousemove(event);
+        this.dragoverListener = (event) => this.dragover(event);
         this.arrowDefId = 'arrow-' + Math.random();
         this.arrowDefIdSelected = this.arrowDefId + '-selected';
-        this.detectChangesSubject
+        this.detectChangesSubscription = this.detectChangesSubject
             .pipe(debounceTime(50))
-            .subscribe(() => this.cd.detectChanges());
+            .subscribe(() => this.zone.run(() => this.cd.detectChanges()));
     }
     ngOnInit() {
         if (!this.dropTargetId && this.edgeStyle !== FlowchartConstants.curvedStyle && this.edgeStyle !== FlowchartConstants.lineStyle) {
@@ -2167,17 +2232,24 @@ class NgxFlowchartComponent {
         }
         this.userNodeCallbacks = this.userCallbacks.nodeCallbacks;
         this.userNoteCallbacks = this.userCallbacks.noteCallbacks || {};
-        const element = $(this.elementRef.nativeElement);
-        this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged, this.detectChangesSubject, this.selectedObjects, this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved, this.userCallbacks.edgeRemoved, element[0], element[0].querySelector('svg'), this.userCallbacks.noteRemoved);
+        const element = this.elementRef.nativeElement;
+        const applyFunction = this.zone.run.bind(this.zone);
+        // Applies a change at once, but repaints only the canvas and at most once per frame:
+        // dragging fires more often than the browser can paint.
+        const renderFunction = (fn) => {
+            const result = fn();
+            this.scheduleRender();
+            return result;
+        };
+        this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged, this.detectChangesSubject, this.selectedObjects, this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved, this.userCallbacks.edgeRemoved, element, element.querySelector('svg'), this.userCallbacks.noteRemoved, applyFunction);
         if (this.dropTargetId) {
             this.modelService.dropTargetId = this.dropTargetId;
         }
-        const applyFunction = this.zone.run.bind(this.zone);
-        this.nodeDraggingService = new FcNodeDraggingService(this.modelService, applyFunction, this.automaticResize, this.dragAnimation);
-        this.noteDraggingService = new FcNoteDraggingService(this.modelService, applyFunction, this.automaticResize);
-        this.edgeDraggingService = new FcEdgeDraggingService(this.modelValidation, this.edgeDrawingService, this.modelService, this.model, this.userCallbacks.isValidEdge || null, applyFunction, this.dragAnimation, this.edgeStyle);
+        this.nodeDraggingService = new FcNodeDraggingService(this.modelService, applyFunction, renderFunction, this.automaticResize, this.dragAnimation);
+        this.noteDraggingService = new FcNoteDraggingService(this.modelService, applyFunction, renderFunction, fn => this.zone.runOutsideAngular(fn), this.automaticResize);
+        this.edgeDraggingService = new FcEdgeDraggingService(this.modelValidation, this.edgeDrawingService, this.modelService, this.userCallbacks.isValidEdge || null, applyFunction, renderFunction, this.dragAnimation, this.edgeStyle);
         this.mouseoverService = new FcMouseOverService(applyFunction);
-        this.rectangleSelectService = new FcRectangleSelectService(this.modelService, element[0].querySelector('#select-rectangle'), applyFunction);
+        this.rectangleSelectService = new FcRectangleSelectService(this.modelService, element.querySelector('#select-rectangle'), applyFunction);
         this.callbacks = {
             nodeDragstart: this.nodeDraggingService.dragstart.bind(this.nodeDraggingService),
             nodeDragend: this.nodeDraggingService.dragend.bind(this.nodeDraggingService),
@@ -2197,7 +2269,49 @@ class NgxFlowchartComponent {
                 event.preventDefault();
             }
         };
+        // These events fire continuously, and their handlers repaint what they change themselves,
+        // so they must not trigger change detection in the whole application.
+        this.zone.runOutsideAngular(() => {
+            element.addEventListener('mousemove', this.mousemoveListener);
+            element.addEventListener('dragover', this.dragoverListener);
+        });
         this.adjustCanvasSize(this.fitModelSizeByDefault);
+    }
+    ngOnChanges(changes) {
+        // The first values are handled by ngOnInit, which creates the service.
+        if (!this.modelService) {
+            return;
+        }
+        if (changes['model']) {
+            this.modelService.setModel(this.model);
+        }
+        if (changes['selectedObjects']) {
+            this.modelService.selectedObjects = this.selectedObjects;
+        }
+    }
+    ngOnDestroy() {
+        this.elementRef.nativeElement.removeEventListener('mousemove', this.mousemoveListener);
+        this.elementRef.nativeElement.removeEventListener('dragover', this.dragoverListener);
+        this.detectChangesSubscription.unsubscribe();
+        if (this.renderFrame !== undefined) {
+            cancelAnimationFrame(this.renderFrame);
+        }
+        // The services do not exist when ngOnInit rejected the inputs.
+        this.modelService?.destroy();
+        this.nodeDraggingService?.destroy();
+        this.noteDraggingService?.destroy();
+        this.rectangleSelectService?.destroy();
+    }
+    scheduleRender() {
+        if (this.renderFrame !== undefined) {
+            return;
+        }
+        this.zone.runOutsideAngular(() => {
+            this.renderFrame = requestAnimationFrame(() => {
+                this.renderFrame = undefined;
+                this.cd.detectChanges();
+            });
+        });
     }
     ngDoCheck() {
         if (this.model) {
@@ -2242,10 +2356,13 @@ class NgxFlowchartComponent {
     getEdgeDAttribute(edge) {
         return this.edgeDrawingService.getEdgeDAttribute(this.modelService.edges.sourceCoord(edge), this.modelService.edges.destCoord(edge), this.edgeStyle);
     }
+    getEdgeLabelPosition(edge) {
+        return this.edgeDrawingService.getEdgeCenter(this.modelService.edges.sourceCoord(edge), this.modelService.edges.destCoord(edge));
+    }
     adjustCanvasSize(fit) {
         let maxX = 0;
         let maxY = 0;
-        const element = $(this.elementRef.nativeElement);
+        const element = this.elementRef.nativeElement;
         const padding = this.dropTargetId ? 0 : FlowchartConstants.canvasResizeThreshold;
         this.model.nodes.forEach((node) => {
             maxX = Math.max(node.x + this.nodeWidth + padding, maxX);
@@ -2264,13 +2381,12 @@ class NgxFlowchartComponent {
             height = maxY;
         }
         else {
-            width = Math.max(maxX, element.prop('offsetWidth'));
-            height = Math.max(maxY, element.prop('offsetHeight'));
+            width = Math.max(maxX, element.offsetWidth);
+            height = Math.max(maxY, element.offsetHeight);
         }
-        element.css('width', width + 'px');
-        element.css('height', height + 'px');
+        element.style.width = width + 'px';
+        element.style.height = height + 'px';
     }
-    canvasClick(_event) { }
     edgeMouseDown(event, _edge) {
         event.stopPropagation();
     }
@@ -2318,6 +2434,8 @@ class NgxFlowchartComponent {
         }
         this.nodeDraggingService.drop(event);
     }
+    // Marks the view dirty, so in-place changes made to the model outside the canvas show up.
+    mouseenter() { }
     mousedown(event) {
         this.rectangleSelectService.mousedown(event);
     }
@@ -2327,12 +2445,12 @@ class NgxFlowchartComponent {
     mouseup(event) {
         this.rectangleSelectService.mouseup(event);
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: NgxFlowchartComponent, deps: [{ token: i0.ElementRef }, { token: i0.IterableDiffers }, { token: FcModelValidationService }, { token: FcEdgeDrawingService }, { token: i0.ChangeDetectorRef }, { token: i0.NgZone }], target: i0.ɵɵFactoryTarget.Component }); }
-    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "17.0.0", version: "20.3.27", type: NgxFlowchartComponent, isStandalone: false, selector: "fc-canvas", inputs: { model: "model", selectedObjects: "selectedObjects", edgeStyle: "edgeStyle", userCallbacks: "userCallbacks", automaticResize: "automaticResize", dragAnimation: "dragAnimation", nodeWidth: "nodeWidth", nodeHeight: "nodeHeight", dropTargetId: "dropTargetId", fitModelSizeByDefault: ["fitModelSizeByDefault", "fitModelSizeByDefault", booleanAttribute] }, outputs: { modelChanged: "modelChanged" }, host: { listeners: { "dragover": "dragover($event)", "drop": "drop($event)", "mousedown": "mousedown($event)", "mousemove": "mousemove($event)", "mouseup": "mouseup($event)" }, properties: { "attr.class": "this.canvasClass" } }, ngImport: i0, template: "<div (click)=\"canvasClick($event)\" class=\"fc-canvas-container\">\n  @for (note of (model.notes || []); track note) {\n    <fc-note\n      [note]=\"note\"\n      [selected]=\"modelService.notes.isSelected(note)\"\n      [edit]=\"modelService.notes.isEdit(note)\"\n      [dragging]=\"noteDraggingService.isDraggingNote(note)\"\n      [modelservice]=\"modelService\"\n      [noteDraggingService]=\"noteDraggingService\"\n      [userNoteCallbacks]=\"userNoteCallbacks\">\n    </fc-note>\n  }\n  <svg class=\"fc-canvas-svg\">\n    <defs>\n      <marker class=\"fc-arrow-marker\" [id]=\"arrowDefId\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"gray\" fill=\"gray\" stroke-width=\"1px\"/>\n      </marker>\n      <marker class=\"fc-arrow-marker-selected\" [id]=\"arrowDefIdSelected\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"red\" fill=\"red\" stroke-width=\"1px\"/>\n      </marker>\n    </defs>\n    @for (edge of model.edges; track edge) {\n      <g>\n        <path\n          [id]=\"'fc-edge-path-'+$index\"\n          (mousedown)=\"edgeMouseDown($event, edge)\"\n          (click)=\"edgeClick($event, edge)\"\n          (dblclick)=\"edgeDoubleClick($event, edge)\"\n          (mouseover)=\"edgeMouseOver($event, edge)\"\n          (mouseenter)=\"edgeMouseEnter($event, edge)\"\n          (mouseleave)=\"edgeMouseLeave($event, edge)\"\n        [class]=\"(modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeClass) ||\n                      edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeClass ||\n                      edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeClass ||\n                      flowchartConstants.edgeClass\"\n          [attr.d]=\"getEdgeDAttribute(edge)\"\n          [attr.marker-end]=\"'url(#' + (modelService.edges.isSelected(edge) ? arrowDefIdSelected : arrowDefId) + ')'\">\n        </path>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n      <g>\n        <path [class]=\"flowchartConstants.edgeClass + ' ' + flowchartConstants.draggingClass\"\n        [attr.d]=\"edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2, edgeStyle)\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"\n          [attr.cx]=\"edgeDraggingService.edgeDragging.dragPoint2.x\"\n          [attr.cy]=\"edgeDraggingService.edgeDragging.dragPoint2.y\">\n        </circle>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationShadow) {\n      <g\n        class=\"shadow-svg-class {{ flowchartConstants.edgeClass }} {{ flowchartConstants.draggingClass }}\"\n        style=\"display:none\">\n        <path d=\"\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"></circle>\n      </g>\n    }\n  </svg>\n  @for (node of model.nodes; track node) {\n    <fc-node\n      [selected]=\"modelService.nodes.isSelected(node)\"\n      [edit]=\"modelService.nodes.isEdit(node)\"\n      [underMouse]=\"node === mouseoverService.mouseoverscope.node\"\n      [node]=\"node\"\n      [mouseOverConnector]=\"mouseoverService.mouseoverscope.connector\"\n      [modelservice]=\"modelService\"\n      [dragging]=\"nodeDraggingService.isDraggingNode(node)\"\n      [callbacks]=\"callbacks\"\n      [userNodeCallbacks]=\"userNodeCallbacks\">\n    </fc-node>\n  }\n  @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n    <div\n      [class]=\"'fc-noselect ' + flowchartConstants.edgeLabelClass\"\n      [style]=\"{\n        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).y)+'px',\n        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).x)+'px'\n      }\">\n      <div class=\"fc-edge-label-text\">\n        @if (edgeDraggingService.edgeDragging.dragLabel) {\n          <span [attr.id]=\"'fc-edge-label-dragging'\">{{edgeDraggingService.edgeDragging.dragLabel}}</span>\n        }\n      </div>\n    </div>\n  }\n  @for (edge of model.edges; track edge) {\n    <div\n      (mousedown)=\"edgeMouseDown($event, edge)\"\n      (click)=\"edgeClick($event, edge)\"\n      (dblclick)=\"edgeDoubleClick($event, edge)\"\n      (mouseover)=\"edgeMouseOver($event, edge)\"\n      (mouseenter)=\"edgeMouseEnter($event, edge)\"\n      (mouseleave)=\"edgeMouseLeave($event, edge)\"\n      [class]=\"'fc-noselect ' + ((modelService.edges.isEdit(edge) && flowchartConstants.editClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        (modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        flowchartConstants.edgeLabelClass)\"\n      [style]=\"{\n        top: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).y)+'px',\n        left: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).x)+'px'\n      }\">\n      <div class=\"fc-edge-label-text\">\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodeedit\" (click)=\"edgeEdit($event, edge)\">\n            <i class=\"fa fa-pencil\" aria-hidden=\"true\"></i>\n          </div>\n        }\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodedelete\" (click)=\"edgeRemove($event, edge)\">\n            &times;\n          </div>\n        }\n        @if (edge.label) {\n          <span [attr.id]=\"'fc-edge-label-'+$index\">{{edge.label}}</span>\n        }\n      </div>\n    </div>\n  }\n  <div id=\"select-rectangle\" class=\"fc-select-rectangle\" hidden>\n  </div>\n</div>\n", styles: [":host{display:block;position:relative;width:100%;height:100%;background-size:25px 25px;background-image:linear-gradient(to right,rgba(0,0,0,.1) 1px,transparent 1px),linear-gradient(to bottom,rgba(0,0,0,.1) 1px,transparent 1px);background-color:transparent;min-width:100%;min-height:100%;-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-canvas-container{display:block;position:relative;width:100%;height:100%}:host .fc-canvas-container svg.fc-canvas-svg{display:block;position:relative;width:100%;height:100%;pointer-events:none}:host .fc-edge{pointer-events:stroke;stroke:gray;stroke-width:4;transition:stroke-width .2s;fill:transparent}:host .fc-edge.fc-hover{stroke:gray;stroke-width:6;fill:transparent}:host .fc-edge.fc-selected{stroke:red;stroke-width:4;fill:transparent}:host .fc-edge.fc-active{animation:dash 3s linear infinite;stroke-dasharray:20}:host .fc-edge.fc-dragging{pointer-events:none}:host .fc-arrow-marker polygon{stroke:gray;fill:gray}:host .fc-arrow-marker-selected polygon{stroke:red;fill:red}:host .edge-endpoint{fill:gray}:host .fc-noselect{-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-edge-label{position:absolute;opacity:.8;transition:transform .2s;transform-origin:bottom left;margin:0 auto}:host .fc-edge-label .fc-edge-label-text{position:absolute;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);white-space:nowrap;text-align:center;font-size:16px}:host .fc-edge-label .fc-edge-label-text span{cursor:default;border:solid #ff3d00;border-radius:10px;color:#ff3d00;background-color:#fff;padding:3px 5px}:host .fc-edge-label .fc-nodeedit{top:-30px;right:14px}:host .fc-edge-label .fc-nodedelete{top:-30px;right:-13px}:host .fc-edge-label.fc-hover{transform:scale(1.25)}:host .fc-edge-label.fc-selected .fc-edge-label-text span,:host .fc-edge-label.fc-edit .fc-edge-label-text span{border:solid red;color:#fff;font-weight:600;background-color:red}:host .fc-select-rectangle{border:2px dashed #5262ff;position:absolute;background:#147dff1a;z-index:2}@keyframes dash{0%{stroke-dashoffset:500}}:host ::ng-deep .fc-nodeedit{display:none;font-size:15px}:host ::ng-deep .fc-nodedelete{display:none;font-size:18px}:host ::ng-deep .fc-edit .fc-nodeedit,:host ::ng-deep .fc-edit .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer}:host ::ng-deep .fc-edit .fc-nodeedit{top:-24px;right:16px}:host ::ng-deep .fc-edit .fc-nodedelete{top:-24px;right:-13px}\n"], dependencies: [{ kind: "component", type: FcNodeContainerComponent, selector: "fc-node", inputs: ["callbacks", "userNodeCallbacks", "node", "selected", "edit", "underMouse", "mouseOverConnector", "modelservice", "dragging"] }, { kind: "component", type: FcNoteContainerComponent, selector: "fc-note", inputs: ["note", "modelservice", "noteDraggingService", "userNoteCallbacks", "selected", "edit", "dragging"] }], changeDetection: i0.ChangeDetectionStrategy.OnPush }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: NgxFlowchartComponent, deps: [{ token: i0.ElementRef }, { token: i0.IterableDiffers }, { token: FcModelValidationService }, { token: FcEdgeDrawingService }, { token: i0.ChangeDetectorRef }, { token: i0.NgZone }], target: i0.ɵɵFactoryTarget.Component }); }
+    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "17.0.0", version: "20.3.36", type: NgxFlowchartComponent, isStandalone: false, selector: "fc-canvas", inputs: { model: "model", selectedObjects: "selectedObjects", edgeStyle: "edgeStyle", userCallbacks: "userCallbacks", automaticResize: "automaticResize", dragAnimation: "dragAnimation", nodeWidth: "nodeWidth", nodeHeight: "nodeHeight", dropTargetId: "dropTargetId", fitModelSizeByDefault: ["fitModelSizeByDefault", "fitModelSizeByDefault", booleanAttribute] }, outputs: { modelChanged: "modelChanged" }, host: { listeners: { "drop": "drop($event)", "mouseenter": "mouseenter()", "mousedown": "mousedown($event)", "mouseup": "mouseup($event)" }, properties: { "attr.class": "this.canvasClass" } }, usesOnChanges: true, ngImport: i0, template: "<!-- eslint-disable @angular-eslint/template/mouse-events-have-key-events -- edges are pointer targets, hovering only highlights them -->\n<div class=\"fc-canvas-container\">\n  @for (note of (model.notes || []); track note) {\n    <fc-note\n      [note]=\"note\"\n      [selected]=\"modelService.notes.isSelected(note)\"\n      [edit]=\"modelService.notes.isEdit(note)\"\n      [dragging]=\"noteDraggingService.isDraggingNote(note)\"\n      [modelservice]=\"modelService\"\n      [noteDraggingService]=\"noteDraggingService\"\n      [userNoteCallbacks]=\"userNoteCallbacks\">\n    </fc-note>\n  }\n  <svg class=\"fc-canvas-svg\">\n    <defs>\n      <marker class=\"fc-arrow-marker\" [id]=\"arrowDefId\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"gray\" fill=\"gray\" stroke-width=\"1px\"/>\n      </marker>\n      <marker class=\"fc-arrow-marker-selected\" [id]=\"arrowDefIdSelected\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"red\" fill=\"red\" stroke-width=\"1px\"/>\n      </marker>\n    </defs>\n    @for (edge of model.edges; track edge) {\n      <g>\n        <path\n          [id]=\"'fc-edge-path-'+$index\"\n          (mousedown)=\"edgeMouseDown($event, edge)\"\n          (click)=\"edgeClick($event, edge)\"\n          (dblclick)=\"edgeDoubleClick($event, edge)\"\n          (mouseover)=\"edgeMouseOver($event, edge)\"\n          (mouseenter)=\"edgeMouseEnter($event, edge)\"\n          (mouseleave)=\"edgeMouseLeave($event, edge)\"\n        [class]=\"(modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeClass) ||\n                      edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeClass ||\n                      edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeClass ||\n                      flowchartConstants.edgeClass\"\n          [attr.d]=\"getEdgeDAttribute(edge)\"\n          [attr.marker-end]=\"'url(#' + (modelService.edges.isSelected(edge) ? arrowDefIdSelected : arrowDefId) + ')'\">\n        </path>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n      <g>\n        <path [class]=\"flowchartConstants.edgeClass + ' ' + flowchartConstants.draggingClass\"\n        [attr.d]=\"edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!, edgeStyle)\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"\n          [attr.cx]=\"edgeDraggingService.edgeDragging.dragPoint2!.x\"\n          [attr.cy]=\"edgeDraggingService.edgeDragging.dragPoint2!.y\">\n        </circle>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationShadow) {\n      <g\n        class=\"shadow-svg-class {{ flowchartConstants.edgeClass }} {{ flowchartConstants.draggingClass }}\"\n        style=\"display:none\">\n        <path d=\"\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"></circle>\n      </g>\n    }\n  </svg>\n  @for (node of model.nodes; track node) {\n    <fc-node\n      [selected]=\"modelService.nodes.isSelected(node)\"\n      [edit]=\"modelService.nodes.isEdit(node)\"\n      [underMouse]=\"node === mouseoverService.mouseoverscope.node\"\n      [node]=\"node\"\n      [mouseOverConnector]=\"mouseoverService.mouseoverscope.connector\"\n      [modelservice]=\"modelService\"\n      [dragging]=\"nodeDraggingService.isDraggingNode(node)\"\n      [callbacks]=\"callbacks\"\n      [userNodeCallbacks]=\"userNodeCallbacks\">\n    </fc-node>\n  }\n  @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n    <div\n      [class]=\"'fc-noselect ' + flowchartConstants.edgeLabelClass\"\n      [style]=\"{\n        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).y)+'px',\n        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).x)+'px'\n      }\">\n      <div class=\"fc-edge-label-text\">\n        @if (edgeDraggingService.edgeDragging.dragLabel) {\n          <span [attr.id]=\"'fc-edge-label-dragging'\">{{edgeDraggingService.edgeDragging.dragLabel}}</span>\n        }\n      </div>\n    </div>\n  }\n  @for (edge of model.edges; track edge) {\n    @let labelPosition = getEdgeLabelPosition(edge);\n    <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -- edges are selected with the pointer -->\n    <div\n      (mousedown)=\"edgeMouseDown($event, edge)\"\n      (click)=\"edgeClick($event, edge)\"\n      (dblclick)=\"edgeDoubleClick($event, edge)\"\n      (mouseover)=\"edgeMouseOver($event, edge)\"\n      (mouseenter)=\"edgeMouseEnter($event, edge)\"\n      (mouseleave)=\"edgeMouseLeave($event, edge)\"\n      [class]=\"'fc-noselect ' + ((modelService.edges.isEdit(edge) && flowchartConstants.editClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        (modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        flowchartConstants.edgeLabelClass)\"\n      [style.top.px]=\"labelPosition.y\"\n      [style.left.px]=\"labelPosition.x\">\n      <div class=\"fc-edge-label-text\">\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodeedit\" role=\"button\" tabindex=\"0\" aria-label=\"Edit\"\n               (keydown.enter)=\"$any($event.currentTarget).click()\"\n               (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n               (click)=\"edgeEdit($event, edge)\">\n            <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"currentColor\" aria-hidden=\"true\">\n              <path d=\"M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z\"/>\n            </svg>\n          </div>\n        }\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodedelete\" role=\"button\" tabindex=\"0\" aria-label=\"Delete\"\n               (keydown.enter)=\"$any($event.currentTarget).click()\"\n               (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n               (click)=\"edgeRemove($event, edge)\">\n            &times;\n          </div>\n        }\n        @if (edge.label) {\n          <span [attr.id]=\"'fc-edge-label-'+$index\">{{edge.label}}</span>\n        }\n      </div>\n    </div>\n  }\n  <div id=\"select-rectangle\" class=\"fc-select-rectangle\" hidden>\n  </div>\n</div>\n", styles: [":host{display:block;position:relative;width:100%;height:100%;background-size:25px 25px;background-image:linear-gradient(to right,rgba(0,0,0,.1) 1px,transparent 1px),linear-gradient(to bottom,rgba(0,0,0,.1) 1px,transparent 1px);background-color:transparent;min-width:100%;min-height:100%;-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-canvas-container{display:block;position:relative;width:100%;height:100%}:host .fc-canvas-container svg.fc-canvas-svg{display:block;position:relative;width:100%;height:100%;pointer-events:none}:host .fc-edge{pointer-events:stroke;stroke:gray;stroke-width:4;transition:stroke-width .2s;fill:transparent}:host .fc-edge.fc-hover{stroke:gray;stroke-width:6;fill:transparent}:host .fc-edge.fc-selected{stroke:red;stroke-width:4;fill:transparent}:host .fc-edge.fc-active{animation:dash 3s linear infinite;stroke-dasharray:20}:host .fc-edge.fc-dragging{pointer-events:none}:host .fc-arrow-marker polygon{stroke:gray;fill:gray}:host .fc-arrow-marker-selected polygon{stroke:red;fill:red}:host .edge-endpoint{fill:gray}:host .fc-noselect{-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-edge-label{position:absolute;opacity:.8;transition:transform .2s;transform-origin:bottom left;margin:0 auto}:host .fc-edge-label .fc-edge-label-text{position:absolute;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);white-space:nowrap;text-align:center;font-size:16px}:host .fc-edge-label .fc-edge-label-text span{cursor:default;border:solid #ff3d00;border-radius:10px;color:#ff3d00;background-color:#fff;padding:3px 5px}:host .fc-edge-label .fc-nodeedit{top:-30px;right:14px}:host .fc-edge-label .fc-nodedelete{top:-30px;right:-13px}:host .fc-edge-label.fc-hover{transform:scale(1.25)}:host .fc-edge-label.fc-selected .fc-edge-label-text span,:host .fc-edge-label.fc-edit .fc-edge-label-text span{border:solid red;color:#fff;font-weight:600;background-color:red}:host .fc-select-rectangle{border:2px dashed #5262ff;position:absolute;background:#147dff1a;z-index:2}@keyframes dash{0%{stroke-dashoffset:500}}:host ::ng-deep .fc-nodeedit{display:none;font-size:15px}:host ::ng-deep .fc-nodedelete{display:none;font-size:18px}:host ::ng-deep .fc-edit .fc-nodeedit,:host ::ng-deep .fc-edit .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer}:host ::ng-deep .fc-edit .fc-nodeedit{top:-24px;right:16px}:host ::ng-deep .fc-edit .fc-nodedelete{top:-24px;right:-13px}\n"], dependencies: [{ kind: "component", type: FcNodeContainerComponent, selector: "fc-node", inputs: ["callbacks", "userNodeCallbacks", "node", "selected", "edit", "underMouse", "mouseOverConnector", "modelservice", "dragging"] }, { kind: "component", type: FcNoteContainerComponent, selector: "fc-note", inputs: ["note", "modelservice", "noteDraggingService", "userNoteCallbacks", "selected", "edit", "dragging"] }], changeDetection: i0.ChangeDetectionStrategy.OnPush }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: NgxFlowchartComponent, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: NgxFlowchartComponent, decorators: [{
             type: Component,
-            args: [{ selector: 'fc-canvas', changeDetection: ChangeDetectionStrategy.OnPush, standalone: false, template: "<div (click)=\"canvasClick($event)\" class=\"fc-canvas-container\">\n  @for (note of (model.notes || []); track note) {\n    <fc-note\n      [note]=\"note\"\n      [selected]=\"modelService.notes.isSelected(note)\"\n      [edit]=\"modelService.notes.isEdit(note)\"\n      [dragging]=\"noteDraggingService.isDraggingNote(note)\"\n      [modelservice]=\"modelService\"\n      [noteDraggingService]=\"noteDraggingService\"\n      [userNoteCallbacks]=\"userNoteCallbacks\">\n    </fc-note>\n  }\n  <svg class=\"fc-canvas-svg\">\n    <defs>\n      <marker class=\"fc-arrow-marker\" [id]=\"arrowDefId\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"gray\" fill=\"gray\" stroke-width=\"1px\"/>\n      </marker>\n      <marker class=\"fc-arrow-marker-selected\" [id]=\"arrowDefIdSelected\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"red\" fill=\"red\" stroke-width=\"1px\"/>\n      </marker>\n    </defs>\n    @for (edge of model.edges; track edge) {\n      <g>\n        <path\n          [id]=\"'fc-edge-path-'+$index\"\n          (mousedown)=\"edgeMouseDown($event, edge)\"\n          (click)=\"edgeClick($event, edge)\"\n          (dblclick)=\"edgeDoubleClick($event, edge)\"\n          (mouseover)=\"edgeMouseOver($event, edge)\"\n          (mouseenter)=\"edgeMouseEnter($event, edge)\"\n          (mouseleave)=\"edgeMouseLeave($event, edge)\"\n        [class]=\"(modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeClass) ||\n                      edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeClass ||\n                      edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeClass ||\n                      flowchartConstants.edgeClass\"\n          [attr.d]=\"getEdgeDAttribute(edge)\"\n          [attr.marker-end]=\"'url(#' + (modelService.edges.isSelected(edge) ? arrowDefIdSelected : arrowDefId) + ')'\">\n        </path>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n      <g>\n        <path [class]=\"flowchartConstants.edgeClass + ' ' + flowchartConstants.draggingClass\"\n        [attr.d]=\"edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2, edgeStyle)\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"\n          [attr.cx]=\"edgeDraggingService.edgeDragging.dragPoint2.x\"\n          [attr.cy]=\"edgeDraggingService.edgeDragging.dragPoint2.y\">\n        </circle>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationShadow) {\n      <g\n        class=\"shadow-svg-class {{ flowchartConstants.edgeClass }} {{ flowchartConstants.draggingClass }}\"\n        style=\"display:none\">\n        <path d=\"\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"></circle>\n      </g>\n    }\n  </svg>\n  @for (node of model.nodes; track node) {\n    <fc-node\n      [selected]=\"modelService.nodes.isSelected(node)\"\n      [edit]=\"modelService.nodes.isEdit(node)\"\n      [underMouse]=\"node === mouseoverService.mouseoverscope.node\"\n      [node]=\"node\"\n      [mouseOverConnector]=\"mouseoverService.mouseoverscope.connector\"\n      [modelservice]=\"modelService\"\n      [dragging]=\"nodeDraggingService.isDraggingNode(node)\"\n      [callbacks]=\"callbacks\"\n      [userNodeCallbacks]=\"userNodeCallbacks\">\n    </fc-node>\n  }\n  @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n    <div\n      [class]=\"'fc-noselect ' + flowchartConstants.edgeLabelClass\"\n      [style]=\"{\n        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).y)+'px',\n        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).x)+'px'\n      }\">\n      <div class=\"fc-edge-label-text\">\n        @if (edgeDraggingService.edgeDragging.dragLabel) {\n          <span [attr.id]=\"'fc-edge-label-dragging'\">{{edgeDraggingService.edgeDragging.dragLabel}}</span>\n        }\n      </div>\n    </div>\n  }\n  @for (edge of model.edges; track edge) {\n    <div\n      (mousedown)=\"edgeMouseDown($event, edge)\"\n      (click)=\"edgeClick($event, edge)\"\n      (dblclick)=\"edgeDoubleClick($event, edge)\"\n      (mouseover)=\"edgeMouseOver($event, edge)\"\n      (mouseenter)=\"edgeMouseEnter($event, edge)\"\n      (mouseleave)=\"edgeMouseLeave($event, edge)\"\n      [class]=\"'fc-noselect ' + ((modelService.edges.isEdit(edge) && flowchartConstants.editClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        (modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        flowchartConstants.edgeLabelClass)\"\n      [style]=\"{\n        top: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).y)+'px',\n        left: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).x)+'px'\n      }\">\n      <div class=\"fc-edge-label-text\">\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodeedit\" (click)=\"edgeEdit($event, edge)\">\n            <i class=\"fa fa-pencil\" aria-hidden=\"true\"></i>\n          </div>\n        }\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodedelete\" (click)=\"edgeRemove($event, edge)\">\n            &times;\n          </div>\n        }\n        @if (edge.label) {\n          <span [attr.id]=\"'fc-edge-label-'+$index\">{{edge.label}}</span>\n        }\n      </div>\n    </div>\n  }\n  <div id=\"select-rectangle\" class=\"fc-select-rectangle\" hidden>\n  </div>\n</div>\n", styles: [":host{display:block;position:relative;width:100%;height:100%;background-size:25px 25px;background-image:linear-gradient(to right,rgba(0,0,0,.1) 1px,transparent 1px),linear-gradient(to bottom,rgba(0,0,0,.1) 1px,transparent 1px);background-color:transparent;min-width:100%;min-height:100%;-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-canvas-container{display:block;position:relative;width:100%;height:100%}:host .fc-canvas-container svg.fc-canvas-svg{display:block;position:relative;width:100%;height:100%;pointer-events:none}:host .fc-edge{pointer-events:stroke;stroke:gray;stroke-width:4;transition:stroke-width .2s;fill:transparent}:host .fc-edge.fc-hover{stroke:gray;stroke-width:6;fill:transparent}:host .fc-edge.fc-selected{stroke:red;stroke-width:4;fill:transparent}:host .fc-edge.fc-active{animation:dash 3s linear infinite;stroke-dasharray:20}:host .fc-edge.fc-dragging{pointer-events:none}:host .fc-arrow-marker polygon{stroke:gray;fill:gray}:host .fc-arrow-marker-selected polygon{stroke:red;fill:red}:host .edge-endpoint{fill:gray}:host .fc-noselect{-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-edge-label{position:absolute;opacity:.8;transition:transform .2s;transform-origin:bottom left;margin:0 auto}:host .fc-edge-label .fc-edge-label-text{position:absolute;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);white-space:nowrap;text-align:center;font-size:16px}:host .fc-edge-label .fc-edge-label-text span{cursor:default;border:solid #ff3d00;border-radius:10px;color:#ff3d00;background-color:#fff;padding:3px 5px}:host .fc-edge-label .fc-nodeedit{top:-30px;right:14px}:host .fc-edge-label .fc-nodedelete{top:-30px;right:-13px}:host .fc-edge-label.fc-hover{transform:scale(1.25)}:host .fc-edge-label.fc-selected .fc-edge-label-text span,:host .fc-edge-label.fc-edit .fc-edge-label-text span{border:solid red;color:#fff;font-weight:600;background-color:red}:host .fc-select-rectangle{border:2px dashed #5262ff;position:absolute;background:#147dff1a;z-index:2}@keyframes dash{0%{stroke-dashoffset:500}}:host ::ng-deep .fc-nodeedit{display:none;font-size:15px}:host ::ng-deep .fc-nodedelete{display:none;font-size:18px}:host ::ng-deep .fc-edit .fc-nodeedit,:host ::ng-deep .fc-edit .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer}:host ::ng-deep .fc-edit .fc-nodeedit{top:-24px;right:16px}:host ::ng-deep .fc-edit .fc-nodedelete{top:-24px;right:-13px}\n"] }]
+            args: [{ selector: 'fc-canvas', changeDetection: ChangeDetectionStrategy.OnPush, standalone: false, template: "<!-- eslint-disable @angular-eslint/template/mouse-events-have-key-events -- edges are pointer targets, hovering only highlights them -->\n<div class=\"fc-canvas-container\">\n  @for (note of (model.notes || []); track note) {\n    <fc-note\n      [note]=\"note\"\n      [selected]=\"modelService.notes.isSelected(note)\"\n      [edit]=\"modelService.notes.isEdit(note)\"\n      [dragging]=\"noteDraggingService.isDraggingNote(note)\"\n      [modelservice]=\"modelService\"\n      [noteDraggingService]=\"noteDraggingService\"\n      [userNoteCallbacks]=\"userNoteCallbacks\">\n    </fc-note>\n  }\n  <svg class=\"fc-canvas-svg\">\n    <defs>\n      <marker class=\"fc-arrow-marker\" [id]=\"arrowDefId\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"gray\" fill=\"gray\" stroke-width=\"1px\"/>\n      </marker>\n      <marker class=\"fc-arrow-marker-selected\" [id]=\"arrowDefIdSelected\" markerWidth=\"5\" markerHeight=\"5\" viewBox=\"-6 -6 12 12\" refX=\"10\" refY=\"0\" markerUnits=\"strokeWidth\" orient=\"auto\">\n        <polygon points=\"-2,0 -5,5 5,0 -5,-5\" stroke=\"red\" fill=\"red\" stroke-width=\"1px\"/>\n      </marker>\n    </defs>\n    @for (edge of model.edges; track edge) {\n      <g>\n        <path\n          [id]=\"'fc-edge-path-'+$index\"\n          (mousedown)=\"edgeMouseDown($event, edge)\"\n          (click)=\"edgeClick($event, edge)\"\n          (dblclick)=\"edgeDoubleClick($event, edge)\"\n          (mouseover)=\"edgeMouseOver($event, edge)\"\n          (mouseenter)=\"edgeMouseEnter($event, edge)\"\n          (mouseleave)=\"edgeMouseLeave($event, edge)\"\n        [class]=\"(modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeClass) ||\n                      edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeClass ||\n                      edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeClass ||\n                      flowchartConstants.edgeClass\"\n          [attr.d]=\"getEdgeDAttribute(edge)\"\n          [attr.marker-end]=\"'url(#' + (modelService.edges.isSelected(edge) ? arrowDefIdSelected : arrowDefId) + ')'\">\n        </path>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n      <g>\n        <path [class]=\"flowchartConstants.edgeClass + ' ' + flowchartConstants.draggingClass\"\n        [attr.d]=\"edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!, edgeStyle)\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"\n          [attr.cx]=\"edgeDraggingService.edgeDragging.dragPoint2!.x\"\n          [attr.cy]=\"edgeDraggingService.edgeDragging.dragPoint2!.y\">\n        </circle>\n      </g>\n    }\n    @if (dragAnimation === flowchartConstants.dragAnimationShadow) {\n      <g\n        class=\"shadow-svg-class {{ flowchartConstants.edgeClass }} {{ flowchartConstants.draggingClass }}\"\n        style=\"display:none\">\n        <path d=\"\"></path>\n        <circle class=\"edge-endpoint\" r=\"4\"></circle>\n      </g>\n    }\n  </svg>\n  @for (node of model.nodes; track node) {\n    <fc-node\n      [selected]=\"modelService.nodes.isSelected(node)\"\n      [edit]=\"modelService.nodes.isEdit(node)\"\n      [underMouse]=\"node === mouseoverService.mouseoverscope.node\"\n      [node]=\"node\"\n      [mouseOverConnector]=\"mouseoverService.mouseoverscope.connector\"\n      [modelservice]=\"modelService\"\n      [dragging]=\"nodeDraggingService.isDraggingNode(node)\"\n      [callbacks]=\"callbacks\"\n      [userNodeCallbacks]=\"userNodeCallbacks\">\n    </fc-node>\n  }\n  @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {\n    <div\n      [class]=\"'fc-noselect ' + flowchartConstants.edgeLabelClass\"\n      [style]=\"{\n        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).y)+'px',\n        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).x)+'px'\n      }\">\n      <div class=\"fc-edge-label-text\">\n        @if (edgeDraggingService.edgeDragging.dragLabel) {\n          <span [attr.id]=\"'fc-edge-label-dragging'\">{{edgeDraggingService.edgeDragging.dragLabel}}</span>\n        }\n      </div>\n    </div>\n  }\n  @for (edge of model.edges; track edge) {\n    @let labelPosition = getEdgeLabelPosition(edge);\n    <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -- edges are selected with the pointer -->\n    <div\n      (mousedown)=\"edgeMouseDown($event, edge)\"\n      (click)=\"edgeClick($event, edge)\"\n      (dblclick)=\"edgeDoubleClick($event, edge)\"\n      (mouseover)=\"edgeMouseOver($event, edge)\"\n      (mouseenter)=\"edgeMouseEnter($event, edge)\"\n      (mouseleave)=\"edgeMouseLeave($event, edge)\"\n      [class]=\"'fc-noselect ' + ((modelService.edges.isEdit(edge) && flowchartConstants.editClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        (modelService.edges.isSelected(edge) && flowchartConstants.selectedClass + ' ' + flowchartConstants.edgeLabelClass) ||\n                        edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeLabelClass ||\n                        flowchartConstants.edgeLabelClass)\"\n      [style.top.px]=\"labelPosition.y\"\n      [style.left.px]=\"labelPosition.x\">\n      <div class=\"fc-edge-label-text\">\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodeedit\" role=\"button\" tabindex=\"0\" aria-label=\"Edit\"\n               (keydown.enter)=\"$any($event.currentTarget).click()\"\n               (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n               (click)=\"edgeEdit($event, edge)\">\n            <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"currentColor\" aria-hidden=\"true\">\n              <path d=\"M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z\"/>\n            </svg>\n          </div>\n        }\n        @if (modelService.isEditable()) {\n          <div class=\"fc-noselect fc-nodedelete\" role=\"button\" tabindex=\"0\" aria-label=\"Delete\"\n               (keydown.enter)=\"$any($event.currentTarget).click()\"\n               (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n               (click)=\"edgeRemove($event, edge)\">\n            &times;\n          </div>\n        }\n        @if (edge.label) {\n          <span [attr.id]=\"'fc-edge-label-'+$index\">{{edge.label}}</span>\n        }\n      </div>\n    </div>\n  }\n  <div id=\"select-rectangle\" class=\"fc-select-rectangle\" hidden>\n  </div>\n</div>\n", styles: [":host{display:block;position:relative;width:100%;height:100%;background-size:25px 25px;background-image:linear-gradient(to right,rgba(0,0,0,.1) 1px,transparent 1px),linear-gradient(to bottom,rgba(0,0,0,.1) 1px,transparent 1px);background-color:transparent;min-width:100%;min-height:100%;-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-canvas-container{display:block;position:relative;width:100%;height:100%}:host .fc-canvas-container svg.fc-canvas-svg{display:block;position:relative;width:100%;height:100%;pointer-events:none}:host .fc-edge{pointer-events:stroke;stroke:gray;stroke-width:4;transition:stroke-width .2s;fill:transparent}:host .fc-edge.fc-hover{stroke:gray;stroke-width:6;fill:transparent}:host .fc-edge.fc-selected{stroke:red;stroke-width:4;fill:transparent}:host .fc-edge.fc-active{animation:dash 3s linear infinite;stroke-dasharray:20}:host .fc-edge.fc-dragging{pointer-events:none}:host .fc-arrow-marker polygon{stroke:gray;fill:gray}:host .fc-arrow-marker-selected polygon{stroke:red;fill:red}:host .edge-endpoint{fill:gray}:host .fc-noselect{-webkit-touch-callout:none;-webkit-user-select:none;-moz-user-select:none;user-select:none}:host .fc-edge-label{position:absolute;opacity:.8;transition:transform .2s;transform-origin:bottom left;margin:0 auto}:host .fc-edge-label .fc-edge-label-text{position:absolute;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);white-space:nowrap;text-align:center;font-size:16px}:host .fc-edge-label .fc-edge-label-text span{cursor:default;border:solid #ff3d00;border-radius:10px;color:#ff3d00;background-color:#fff;padding:3px 5px}:host .fc-edge-label .fc-nodeedit{top:-30px;right:14px}:host .fc-edge-label .fc-nodedelete{top:-30px;right:-13px}:host .fc-edge-label.fc-hover{transform:scale(1.25)}:host .fc-edge-label.fc-selected .fc-edge-label-text span,:host .fc-edge-label.fc-edit .fc-edge-label-text span{border:solid red;color:#fff;font-weight:600;background-color:red}:host .fc-select-rectangle{border:2px dashed #5262ff;position:absolute;background:#147dff1a;z-index:2}@keyframes dash{0%{stroke-dashoffset:500}}:host ::ng-deep .fc-nodeedit{display:none;font-size:15px}:host ::ng-deep .fc-nodedelete{display:none;font-size:18px}:host ::ng-deep .fc-edit .fc-nodeedit,:host ::ng-deep .fc-edit .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer}:host ::ng-deep .fc-edit .fc-nodeedit{top:-24px;right:16px}:host ::ng-deep .fc-edit .fc-nodedelete{top:-24px;right:-13px}\n"] }]
         }], ctorParameters: () => [{ type: i0.ElementRef }, { type: i0.IterableDiffers }, { type: FcModelValidationService }, { type: FcEdgeDrawingService }, { type: i0.ChangeDetectorRef }, { type: i0.NgZone }], propDecorators: { canvasClass: [{
                 type: HostBinding,
                 args: ['attr.class']
@@ -2359,18 +2477,15 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImpo
             }], fitModelSizeByDefault: [{
                 type: Input,
                 args: [{ transform: booleanAttribute }]
-            }], dragover: [{
-                type: HostListener,
-                args: ['dragover', ['$event']]
             }], drop: [{
                 type: HostListener,
                 args: ['drop', ['$event']]
+            }], mouseenter: [{
+                type: HostListener,
+                args: ['mouseenter']
             }], mousedown: [{
                 type: HostListener,
                 args: ['mousedown', ['$event']]
-            }], mousemove: [{
-                type: HostListener,
-                args: ['mousemove', ['$event']]
             }], mouseup: [{
                 type: HostListener,
                 args: ['mouseup', ['$event']]
@@ -2385,8 +2500,7 @@ class FcMagnetDirective {
         this.elementRef = elementRef;
     }
     ngOnInit() {
-        const element = $(this.elementRef.nativeElement);
-        element.addClass(FlowchartConstants.magnetClass);
+        this.elementRef.nativeElement.classList.add(FlowchartConstants.magnetClass);
     }
     dragover(event) {
         return this.callbacks.edgeDragoverMagnet(event, this.connector);
@@ -2400,10 +2514,10 @@ class FcMagnetDirective {
     dragend(event) {
         this.callbacks.edgeDragend(event);
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcMagnetDirective, deps: [{ token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Directive }); }
-    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.27", type: FcMagnetDirective, isStandalone: false, selector: "[fc-magnet]", inputs: { callbacks: "callbacks", connector: "connector" }, host: { listeners: { "dragover": "dragover($event)", "dragleave": "dragleave($event)", "drop": "drop($event)", "dragend": "dragend($event)" } }, ngImport: i0 }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcMagnetDirective, deps: [{ token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Directive }); }
+    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.36", type: FcMagnetDirective, isStandalone: false, selector: "[fc-magnet]", inputs: { callbacks: "callbacks", connector: "connector" }, host: { listeners: { "dragover": "dragover($event)", "dragleave": "dragleave($event)", "drop": "drop($event)", "dragend": "dragend($event)" } }, ngImport: i0 }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcMagnetDirective, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcMagnetDirective, decorators: [{
             type: Directive,
             args: [{
                     selector: '[fc-magnet]',
@@ -2436,10 +2550,10 @@ class FcConnectorDirective {
         this.elementRef = elementRef;
     }
     ngOnInit() {
-        const element = $(this.elementRef.nativeElement);
-        element.addClass(FlowchartConstants.connectorClass);
+        const element = this.elementRef.nativeElement;
+        element.classList.add(FlowchartConstants.connectorClass);
         if (this.modelservice.isEditable()) {
-            element.attr('draggable', 'true');
+            element.setAttribute('draggable', 'true');
             this.updateConnectorClass();
         }
         const connectorRectInfo = {
@@ -2465,19 +2579,8 @@ class FcConnectorDirective {
         }
     }
     updateConnectorClass() {
-        const element = $(this.elementRef.nativeElement);
-        if (this.connector === this.mouseOverConnector) {
-            element.addClass(FlowchartConstants.hoverClass);
-        }
-        else {
-            element.removeClass(FlowchartConstants.hoverClass);
-        }
-    }
-    dragover(_event) {
-        // Skip - conflict with magnet
-        /* if (this.modelservice.isEditable()) {
-          return this.callbacks.edgeDragoverConnector(event, this.connector);
-        }*/
+        const element = this.elementRef.nativeElement;
+        element.classList.toggle(FlowchartConstants.hoverClass, this.connector === this.mouseOverConnector);
     }
     drop(event) {
         if (this.modelservice.isEditable()) {
@@ -2504,10 +2607,10 @@ class FcConnectorDirective {
             this.callbacks.connectorMouseLeave(event, this.connector);
         }
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcConnectorDirective, deps: [{ token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Directive }); }
-    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.27", type: FcConnectorDirective, isStandalone: false, selector: "[fc-connector]", inputs: { callbacks: "callbacks", modelservice: "modelservice", connector: "connector", nodeRectInfo: "nodeRectInfo", mouseOverConnector: "mouseOverConnector" }, host: { listeners: { "dragover": "dragover($event)", "drop": "drop($event)", "dragend": "dragend($event)", "dragstart": "dragstart($event)", "mouseenter": "mouseenter($event)", "mouseleave": "mouseleave($event)" } }, usesOnChanges: true, ngImport: i0 }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcConnectorDirective, deps: [{ token: i0.ElementRef }], target: i0.ɵɵFactoryTarget.Directive }); }
+    static { this.ɵdir = i0.ɵɵngDeclareDirective({ minVersion: "14.0.0", version: "20.3.36", type: FcConnectorDirective, isStandalone: false, selector: "[fc-connector]", inputs: { callbacks: "callbacks", modelservice: "modelservice", connector: "connector", nodeRectInfo: "nodeRectInfo", mouseOverConnector: "mouseOverConnector" }, host: { listeners: { "drop": "drop($event)", "dragend": "dragend($event)", "dragstart": "dragstart($event)", "mouseenter": "mouseenter($event)", "mouseleave": "mouseleave($event)" } }, usesOnChanges: true, ngImport: i0 }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: FcConnectorDirective, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: FcConnectorDirective, decorators: [{
             type: Directive,
             args: [{
                     selector: '[fc-connector]',
@@ -2523,9 +2626,6 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImpo
                 type: Input
             }], mouseOverConnector: [{
                 type: Input
-            }], dragover: [{
-                type: HostListener,
-                args: ['dragover', ['$event']]
             }], drop: [{
                 type: HostListener,
                 args: ['drop', ['$event']]
@@ -2551,12 +2651,12 @@ class DefaultFcNodeComponent extends FcNodeComponent {
     constructor() {
         super();
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: DefaultFcNodeComponent, deps: [], target: i0.ɵɵFactoryTarget.Component }); }
-    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "17.0.0", version: "20.3.27", type: DefaultFcNodeComponent, isStandalone: false, selector: "fc-default-node", usesInheritance: true, ngImport: i0, template: "<div\n  (dblclick)=\"userNodeCallbacks?.doubleClick?.($event, node)\">\n  <div class=\"{{flowchartConstants.nodeOverlayClass}}\"></div>\n  <div class=\"innerNode\">\n    <p>{{ node.name }}</p>\n\n    <div class=\"{{flowchartConstants.leftConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.leftConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n    <div class=\"{{flowchartConstants.rightConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.rightConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n  </div>\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodeedit\" (click)=\"userNodeCallbacks.nodeEdit($event, node)\">\n      <i class=\"fa fa-pencil\" aria-hidden=\"true\"></i>\n    </div>\n  }\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodedelete\" (click)=\"modelservice.nodes.delete(node)\">\n      &times;\n    </div>\n  }\n</div>\n", styles: [":host .fc-node-overlay{position:absolute;pointer-events:none;inset:0;background-color:#000;opacity:0}:host :host-context(.fc-hover) .fc-node-overlay{opacity:.25;transition:opacity .2s}:host :host-context(.fc-selected) .fc-node-overlay{opacity:.25}:host .innerNode{display:flex;justify-content:center;align-items:center;min-width:100px;border-radius:5px;background-color:#f15b26;color:#fff;font-size:16px;pointer-events:none}:host .innerNode p{padding:0 15px;text-align:center}\n"], dependencies: [{ kind: "directive", type: FcMagnetDirective, selector: "[fc-magnet]", inputs: ["callbacks", "connector"] }, { kind: "directive", type: FcConnectorDirective, selector: "[fc-connector]", inputs: ["callbacks", "modelservice", "connector", "nodeRectInfo", "mouseOverConnector"] }] }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: DefaultFcNodeComponent, deps: [], target: i0.ɵɵFactoryTarget.Component }); }
+    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "17.0.0", version: "20.3.36", type: DefaultFcNodeComponent, isStandalone: false, selector: "fc-default-node", usesInheritance: true, ngImport: i0, template: "<div\n  (dblclick)=\"userNodeCallbacks.doubleClick?.($event, node)\">\n  <div class=\"{{flowchartConstants.nodeOverlayClass}}\"></div>\n  <div class=\"innerNode\">\n    <p>{{ node.name }}</p>\n\n    <div class=\"{{flowchartConstants.leftConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.leftConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n    <div class=\"{{flowchartConstants.rightConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.rightConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n  </div>\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodeedit\" role=\"button\" tabindex=\"0\" aria-label=\"Edit\"\n         (keydown.enter)=\"$any($event.currentTarget).click()\"\n         (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n         (click)=\"userNodeCallbacks.nodeEdit?.($event, node)\">\n      <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"currentColor\" aria-hidden=\"true\">\n        <path d=\"M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z\"/>\n      </svg>\n    </div>\n  }\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodedelete\" role=\"button\" tabindex=\"0\" aria-label=\"Delete\"\n         (keydown.enter)=\"$any($event.currentTarget).click()\"\n         (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n         (click)=\"modelservice.nodes.delete(node)\">\n      &times;\n    </div>\n  }\n</div>\n", styles: [":host .fc-node-overlay{position:absolute;pointer-events:none;inset:0;background-color:#000;opacity:0}:host :host-context(.fc-hover) .fc-node-overlay{opacity:.25;transition:opacity .2s}:host :host-context(.fc-selected) .fc-node-overlay{opacity:.25}:host .innerNode{display:flex;justify-content:center;align-items:center;min-width:100px;border-radius:5px;background-color:#f15b26;color:#fff;font-size:16px;pointer-events:none}:host .innerNode p{padding:0 15px;text-align:center}\n"], dependencies: [{ kind: "directive", type: FcMagnetDirective, selector: "[fc-magnet]", inputs: ["callbacks", "connector"] }, { kind: "directive", type: FcConnectorDirective, selector: "[fc-connector]", inputs: ["callbacks", "modelservice", "connector", "nodeRectInfo", "mouseOverConnector"] }] }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: DefaultFcNodeComponent, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: DefaultFcNodeComponent, decorators: [{
             type: Component,
-            args: [{ selector: 'fc-default-node', standalone: false, template: "<div\n  (dblclick)=\"userNodeCallbacks?.doubleClick?.($event, node)\">\n  <div class=\"{{flowchartConstants.nodeOverlayClass}}\"></div>\n  <div class=\"innerNode\">\n    <p>{{ node.name }}</p>\n\n    <div class=\"{{flowchartConstants.leftConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.leftConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n    <div class=\"{{flowchartConstants.rightConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.rightConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n  </div>\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodeedit\" (click)=\"userNodeCallbacks.nodeEdit($event, node)\">\n      <i class=\"fa fa-pencil\" aria-hidden=\"true\"></i>\n    </div>\n  }\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodedelete\" (click)=\"modelservice.nodes.delete(node)\">\n      &times;\n    </div>\n  }\n</div>\n", styles: [":host .fc-node-overlay{position:absolute;pointer-events:none;inset:0;background-color:#000;opacity:0}:host :host-context(.fc-hover) .fc-node-overlay{opacity:.25;transition:opacity .2s}:host :host-context(.fc-selected) .fc-node-overlay{opacity:.25}:host .innerNode{display:flex;justify-content:center;align-items:center;min-width:100px;border-radius:5px;background-color:#f15b26;color:#fff;font-size:16px;pointer-events:none}:host .innerNode p{padding:0 15px;text-align:center}\n"] }]
+            args: [{ selector: 'fc-default-node', standalone: false, template: "<div\n  (dblclick)=\"userNodeCallbacks.doubleClick?.($event, node)\">\n  <div class=\"{{flowchartConstants.nodeOverlayClass}}\"></div>\n  <div class=\"innerNode\">\n    <p>{{ node.name }}</p>\n\n    <div class=\"{{flowchartConstants.leftConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.leftConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n    <div class=\"{{flowchartConstants.rightConnectorClass}}\">\n      @for (connector of modelservice.nodes.getConnectorsByType(node, flowchartConstants.rightConnectorType); track connector) {\n        <div fc-magnet [connector]=\"connector\" [callbacks]=\"callbacks\">\n          <div fc-connector [connector]=\"connector\"\n            [nodeRectInfo]=\"nodeRectInfo\"\n            [mouseOverConnector]=\"mouseOverConnector\"\n            [callbacks]=\"callbacks\"\n          [modelservice]=\"modelservice\"></div>\n        </div>\n      }\n    </div>\n  </div>\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodeedit\" role=\"button\" tabindex=\"0\" aria-label=\"Edit\"\n         (keydown.enter)=\"$any($event.currentTarget).click()\"\n         (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n         (click)=\"userNodeCallbacks.nodeEdit?.($event, node)\">\n      <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"currentColor\" aria-hidden=\"true\">\n        <path d=\"M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z\"/>\n      </svg>\n    </div>\n  }\n  @if (modelservice.isEditable() && !node.readonly) {\n    <div class=\"fc-nodedelete\" role=\"button\" tabindex=\"0\" aria-label=\"Delete\"\n         (keydown.enter)=\"$any($event.currentTarget).click()\"\n         (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n         (click)=\"modelservice.nodes.delete(node)\">\n      &times;\n    </div>\n  }\n</div>\n", styles: [":host .fc-node-overlay{position:absolute;pointer-events:none;inset:0;background-color:#000;opacity:0}:host :host-context(.fc-hover) .fc-node-overlay{opacity:.25;transition:opacity .2s}:host :host-context(.fc-selected) .fc-node-overlay{opacity:.25}:host .innerNode{display:flex;justify-content:center;align-items:center;min-width:100px;border-radius:5px;background-color:#f15b26;color:#fff;font-size:16px;pointer-events:none}:host .innerNode p{padding:0 15px;text-align:center}\n"] }]
         }], ctorParameters: () => [] });
 
 ///
@@ -2577,12 +2677,12 @@ class DefaultFcNoteComponent extends FcNoteComponent {
         event.stopPropagation();
         this.modelservice.notes.delete(this.note);
     }
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: DefaultFcNoteComponent, deps: [], target: i0.ɵɵFactoryTarget.Component }); }
-    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "17.0.0", version: "20.3.27", type: DefaultFcNoteComponent, isStandalone: false, selector: "fc-default-note", usesInheritance: true, ngImport: i0, template: "@if (modelservice.isEditable() && !note.readonly && edit) {\n  <div class=\"fc-noselect fc-nodeedit\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteEdit($event)\">\n    <i class=\"fa fa-pencil\" aria-hidden=\"true\"></i>\n  </div>\n  <div class=\"fc-noselect fc-nodedelete\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteDelete($event)\">\n    &times;\n  </div>\n}\n<div class=\"fc-default-note-content\"\n     (dblclick)=\"userNoteCallbacks?.doubleClick?.($event, note)\">\n  <div class=\"fc-default-note-text\">{{ note.content || '' }}</div>\n</div>\n", styles: [":host{display:block;width:100%;height:100%;box-sizing:border-box}:host .fc-nodeedit,:host .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer;z-index:10}:host .fc-nodeedit{top:-24px;right:16px;font-size:15px}:host .fc-nodedelete{top:-24px;right:-13px;font-size:18px}:host .fc-default-note-content{position:relative;width:100%;height:100%;background-color:#fff9c4;border:1px solid #E6D600;border-radius:4px;box-sizing:border-box;padding:8px;overflow:auto}:host .fc-default-note-content .fc-default-note-text{white-space:pre-wrap;word-break:break-word;font-size:13px;color:#333;min-height:100%}\n"] }); }
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: DefaultFcNoteComponent, deps: [], target: i0.ɵɵFactoryTarget.Component }); }
+    static { this.ɵcmp = i0.ɵɵngDeclareComponent({ minVersion: "17.0.0", version: "20.3.36", type: DefaultFcNoteComponent, isStandalone: false, selector: "fc-default-note", usesInheritance: true, ngImport: i0, template: "@if (modelservice.isEditable() && !note.readonly && edit) {\n  <div class=\"fc-noselect fc-nodeedit\" role=\"button\" tabindex=\"0\" aria-label=\"Edit\"\n       (keydown.enter)=\"$any($event.currentTarget).click()\"\n       (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteEdit($event)\">\n    <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"currentColor\" aria-hidden=\"true\">\n      <path d=\"M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z\"/>\n    </svg>\n  </div>\n  <div class=\"fc-noselect fc-nodedelete\" role=\"button\" tabindex=\"0\" aria-label=\"Delete\"\n       (keydown.enter)=\"$any($event.currentTarget).click()\"\n       (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteDelete($event)\">\n    &times;\n  </div>\n}\n<div class=\"fc-default-note-content\"\n     (dblclick)=\"userNoteCallbacks.doubleClick?.($event, note)\">\n  <div class=\"fc-default-note-text\">{{ note.content || '' }}</div>\n</div>\n", styles: [":host{display:block;width:100%;height:100%;box-sizing:border-box}:host .fc-nodeedit,:host .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer;z-index:10}:host .fc-nodeedit{top:-24px;right:16px;font-size:15px}:host .fc-nodedelete{top:-24px;right:-13px;font-size:18px}:host .fc-default-note-content{position:relative;width:100%;height:100%;background-color:#fff9c4;border:1px solid #E6D600;border-radius:4px;box-sizing:border-box;padding:8px;overflow:auto}:host .fc-default-note-content .fc-default-note-text{white-space:pre-wrap;word-break:break-word;font-size:13px;color:#333;min-height:100%}\n"] }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: DefaultFcNoteComponent, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: DefaultFcNoteComponent, decorators: [{
             type: Component,
-            args: [{ selector: 'fc-default-note', standalone: false, template: "@if (modelservice.isEditable() && !note.readonly && edit) {\n  <div class=\"fc-noselect fc-nodeedit\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteEdit($event)\">\n    <i class=\"fa fa-pencil\" aria-hidden=\"true\"></i>\n  </div>\n  <div class=\"fc-noselect fc-nodedelete\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteDelete($event)\">\n    &times;\n  </div>\n}\n<div class=\"fc-default-note-content\"\n     (dblclick)=\"userNoteCallbacks?.doubleClick?.($event, note)\">\n  <div class=\"fc-default-note-text\">{{ note.content || '' }}</div>\n</div>\n", styles: [":host{display:block;width:100%;height:100%;box-sizing:border-box}:host .fc-nodeedit,:host .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer;z-index:10}:host .fc-nodeedit{top:-24px;right:16px;font-size:15px}:host .fc-nodedelete{top:-24px;right:-13px;font-size:18px}:host .fc-default-note-content{position:relative;width:100%;height:100%;background-color:#fff9c4;border:1px solid #E6D600;border-radius:4px;box-sizing:border-box;padding:8px;overflow:auto}:host .fc-default-note-content .fc-default-note-text{white-space:pre-wrap;word-break:break-word;font-size:13px;color:#333;min-height:100%}\n"] }]
+            args: [{ selector: 'fc-default-note', standalone: false, template: "@if (modelservice.isEditable() && !note.readonly && edit) {\n  <div class=\"fc-noselect fc-nodeedit\" role=\"button\" tabindex=\"0\" aria-label=\"Edit\"\n       (keydown.enter)=\"$any($event.currentTarget).click()\"\n       (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteEdit($event)\">\n    <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"currentColor\" aria-hidden=\"true\">\n      <path d=\"M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z\"/>\n    </svg>\n  </div>\n  <div class=\"fc-noselect fc-nodedelete\" role=\"button\" tabindex=\"0\" aria-label=\"Delete\"\n       (keydown.enter)=\"$any($event.currentTarget).click()\"\n       (keydown.space)=\"$event.preventDefault(); $any($event.currentTarget).click()\"\n       (mousedown)=\"$event.stopPropagation()\"\n       (click)=\"noteDelete($event)\">\n    &times;\n  </div>\n}\n<div class=\"fc-default-note-content\"\n     (dblclick)=\"userNoteCallbacks.doubleClick?.($event, note)\">\n  <div class=\"fc-default-note-text\">{{ note.content || '' }}</div>\n</div>\n", styles: [":host{display:block;width:100%;height:100%;box-sizing:border-box}:host .fc-nodeedit,:host .fc-nodedelete{display:block;position:absolute;border:solid 2px #eee;border-radius:50%;font-weight:600;line-height:20px;height:20px;padding-top:2px;width:22px;background:#494949;color:#fff;text-align:center;vertical-align:bottom;cursor:pointer;z-index:10}:host .fc-nodeedit{top:-24px;right:16px;font-size:15px}:host .fc-nodedelete{top:-24px;right:-13px;font-size:18px}:host .fc-default-note-content{position:relative;width:100%;height:100%;background-color:#fff9c4;border:1px solid #E6D600;border-radius:4px;box-sizing:border-box;padding:8px;overflow:auto}:host .fc-default-note-content .fc-default-note-text{white-space:pre-wrap;word-break:break-word;font-size:13px;color:#333;min-height:100%}\n"] }]
         }], ctorParameters: () => [] });
 
 ///
@@ -2590,20 +2690,20 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImpo
 /// SPDX-License-Identifier: Apache-2.0
 ///
 class NgxFlowchartModule {
-    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: NgxFlowchartModule, deps: [], target: i0.ɵɵFactoryTarget.NgModule }); }
-    static { this.ɵmod = i0.ɵɵngDeclareNgModule({ minVersion: "14.0.0", version: "20.3.27", ngImport: i0, type: NgxFlowchartModule, declarations: [NgxFlowchartComponent,
+    static { this.ɵfac = i0.ɵɵngDeclareFactory({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: NgxFlowchartModule, deps: [], target: i0.ɵɵFactoryTarget.NgModule }); }
+    static { this.ɵmod = i0.ɵɵngDeclareNgModule({ minVersion: "14.0.0", version: "20.3.36", ngImport: i0, type: NgxFlowchartModule, declarations: [NgxFlowchartComponent,
             FcMagnetDirective,
             FcConnectorDirective,
             FcNodeContainerComponent,
             DefaultFcNodeComponent,
             FcNoteContainerComponent,
-            DefaultFcNoteComponent], imports: [CommonModule], exports: [NgxFlowchartComponent,
+            DefaultFcNoteComponent], exports: [NgxFlowchartComponent,
             FcMagnetDirective,
             FcConnectorDirective,
             DefaultFcNodeComponent,
             FcNoteContainerComponent,
             DefaultFcNoteComponent] }); }
-    static { this.ɵinj = i0.ɵɵngDeclareInjector({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: NgxFlowchartModule, providers: [
+    static { this.ɵinj = i0.ɵɵngDeclareInjector({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: NgxFlowchartModule, providers: [
             FcModelValidationService,
             FcEdgeDrawingService,
             {
@@ -2618,9 +2718,9 @@ class NgxFlowchartModule {
                     noteComponentType: DefaultFcNoteComponent
                 }
             }
-        ], imports: [CommonModule] }); }
+        ] }); }
 }
-i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImport: i0, type: NgxFlowchartModule, decorators: [{
+i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.36", ngImport: i0, type: NgxFlowchartModule, decorators: [{
             type: NgModule,
             args: [{
                     declarations: [
@@ -2647,9 +2747,6 @@ i0.ɵɵngDeclareClassMetadata({ minVersion: "12.0.0", version: "20.3.27", ngImpo
                                 noteComponentType: DefaultFcNoteComponent
                             }
                         }
-                    ],
-                    imports: [
-                        CommonModule
                     ],
                     exports: [
                         NgxFlowchartComponent,

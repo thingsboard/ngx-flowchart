@@ -12,17 +12,16 @@ import { FcCallbacks, FcConnector, FlowchartConstants } from './ngx-flowchart.mo
 export class FcMagnetDirective implements OnInit {
 
   @Input()
-  callbacks: FcCallbacks;
+  callbacks!: FcCallbacks;
 
   @Input()
-  connector: FcConnector;
+  connector!: FcConnector;
 
   constructor(public elementRef: ElementRef<HTMLElement>) {
   }
 
   ngOnInit(): void {
-    const element = $(this.elementRef.nativeElement);
-    element.addClass(FlowchartConstants.magnetClass);
+    this.elementRef.nativeElement.classList.add(FlowchartConstants.magnetClass);
   }
 
   @HostListener('dragover', ['$event'])

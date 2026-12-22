@@ -11,13 +11,8 @@ export default defineConfig([
   {
     files: ["**/*.ts"],
     languageOptions: {
-      ecmaVersion: 5,
-      sourceType: "script",
-
-      parserOptions: {
-        project: ["tsconfig.json"],
-        createDefaultProgram: true,
-      },
+      ecmaVersion: 2022,
+      sourceType: "module"
     },
     extends: [
       eslintJS.configs.recommended,
@@ -40,12 +35,12 @@ export default defineConfig([
       "@angular-eslint/component-selector": [
         "error",
         {
-          prefix: [
-            "tb"
-          ]
+          type: "element",
+          prefix: "app",
+          style: "kebab-case"
         }
       ],
-      "id-blacklist": [
+      "id-denylist": [
         "error",
         "any",
         "Number",
@@ -69,6 +64,19 @@ export default defineConfig([
       "@angular-eslint/prefer-inject": "off",
       "@angular-eslint/no-empty-lifecycle-method": "off"
     },
+  },
+  {
+    files: ["projects/ngx-flowchart/**/*.ts"],
+    rules: {
+      "@angular-eslint/component-selector": [
+        "error",
+        {
+          type: "element",
+          prefix: "fc",
+          style: "kebab-case"
+        }
+      ]
+    }
   },
   {
     files: ["**/*.html"],

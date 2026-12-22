@@ -25,7 +25,7 @@
             },
             "index": "src/index.html",
             "polyfills": [
-              "src/polyfills.ts"
+              "zone.js"
             ],
             "tsConfig": "tsconfig.app.json",
             "aot": true,
@@ -35,9 +35,6 @@
             ],
             "styles": [
               "src/styles.scss"
-            ],
-            "scripts": [
-              "node_modules/jquery/dist/jquery.min.js"
             ],
             "browser": "src/main.ts",
             "sourceMap": true
@@ -50,17 +47,10 @@
               "extractLicenses": false
             },
             "production": {
-              "fileReplacements": [
-                {
-                  "replace": "src/environments/environment.ts",
-                  "with": "src/environments/environment.prod.ts"
-                }
-              ],
               "optimization": true,
               "outputHashing": "all",
               "sourceMap": false,
               "namedChunks": false,
-              "aot": true,
               "extractLicenses": true,
               "budgets": [
                 {
@@ -90,12 +80,6 @@
             }
           },
           "defaultConfiguration": "development"
-        },
-        "extract-i18n": {
-          "builder": "@angular/build:extract-i18n",
-          "options": {
-            "buildTarget": "ngx-flowchart-demo:build"
-          }
         },
         "lint": {
           "builder": "@angular-eslint/builder:lint",
@@ -147,7 +131,7 @@
     }
   },
   "cli": {
-    "packageManager": "yarn",
+    "packageManager": "pnpm",
     "analytics": false,
     "schematicCollections": [
       "@angular-eslint/schematics"

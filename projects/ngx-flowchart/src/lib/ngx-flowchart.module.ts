@@ -6,7 +6,6 @@ import { NgModule } from '@angular/core';
 import { NgxFlowchartComponent } from './ngx-flowchart.component';
 import { FcModelValidationService } from './modelvalidation.service';
 import { FcEdgeDrawingService } from './edge-drawing.service';
-import { CommonModule } from '@angular/common';
 import { FcMagnetDirective } from './magnet.directive';
 import { FcConnectorDirective } from './connector.directive';
 import { FcNodeContainerComponent } from './node.component';
@@ -40,9 +39,6 @@ import { DefaultFcNoteComponent } from './default-note.component';
                 noteComponentType: DefaultFcNoteComponent
             }
         }
-    ],
-    imports: [
-        CommonModule
     ],
     exports: [
         NgxFlowchartComponent,

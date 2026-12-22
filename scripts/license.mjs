@@ -18,7 +18,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SOURCE_DIRS = ['projects', 'scripts', 'src'];
-const SOURCE_FILES = ['eslint.config.mjs'];
+const SOURCE_FILES = ['eslint.config.mjs', 'vitest.config.mjs'];
 
 const FORMATS = {
   '.mjs': lines => ['///', ...lines.map(line => `/// ${line}`), '///'],
@@ -55,7 +55,7 @@ for (const file of files) {
 if (missing.length) {
   console.error(`Licence header missing in ${missing.length} file(s):`);
   missing.forEach(file => console.error(`  ${file}`));
-  console.error('\nRun `yarn license:format` to add it.');
+  console.error('\nRun `pnpm license:format` to add it.');
   process.exit(1);
 }
 

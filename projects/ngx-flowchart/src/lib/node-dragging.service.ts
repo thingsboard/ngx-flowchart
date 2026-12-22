@@ -3,7 +3,7 @@
 /// SPDX-License-Identifier: Apache-2.0
 ///
 import { FcModelService } from './model.service';
-import { FcCoords, FcNode, FlowchartConstants } from './ngx-flowchart.models';
+import { FcNode, FcPoint, FlowchartConstants } from './ngx-flowchart.models';
 import scrollparent from './scrollparent';
 
 const nodeDropScope: NodeDropScope = {
@@ -19,7 +19,7 @@ export class FcNodeDraggingService {
     shadowElements: []
   };
 
-  private dragOffsets: FcCoords[] = [];
+  private dragOffsets: FcPoint[] = [];
   private draggedElements: HTMLElement[] = [];
 
   private destinationHtmlElements: HTMLElement[] = [];
@@ -29,17 +29,20 @@ export class FcNodeDraggingService {
   private readonly automaticResize: boolean;
   private readonly dragAnimation: string;
   private readonly applyFunction: <T>(fn: (...args: any[]) => T) => T;
+  private readonly renderFunction: <T>(fn: (...args: any[]) => T) => T;
   private readonly scrollParent: HTMLElement;
   private lastScrollLeft = 0;
   private lastScrollTop = 0;
 
   constructor(modelService: FcModelService,
               applyFunction: <T>(fn: (...args: any[]) => T) => T,
+              renderFunction: <T>(fn: (...args: any[]) => T) => T,
               automaticResize: boolean, dragAnimation: string) {
     this.modelService = modelService;
     this.automaticResize = automaticResize;
     this.dragAnimation = dragAnimation;
     this.applyFunction = applyFunction;
+    this.renderFunction = renderFunction;
     this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
   }
 
@@ -55,6 +58,26 @@ export class FcNodeDraggingService {
 
   private getYCoordinate(y: number): number {
     return this.getCoordinate(y, this.modelService.canvasHtmlElement.offsetHeight);
+  }
+
+  private getCanvasOffset(): { left: number; top: number } {
+    const box = this.modelService.canvasHtmlElement.getBoundingClientRect();
+    return { left: box.left + window.scrollX, top: box.top + window.scrollY };
+  }
+
+  private createShadowElement(node: FcNode, nodeElement: HTMLElement): HTMLElement {
+    const label = document.createElement('p');
+    label.style.padding = '0 15px';
+    label.textContent = node.name;
+    const innerNode = document.createElement('div');
+    innerNode.className = 'innerNode';
+    innerNode.style.backgroundColor = (nodeElement.firstElementChild as HTMLElement).style.backgroundColor;
+    innerNode.appendChild(label);
+    const shadowElement = document.createElement('div');
+    shadowElement.style.position = 'absolute';
+    shadowElement.style.opacity = '0.7';
+    shadowElement.appendChild(innerNode);
+    return shadowElement;
   }
 
   private compensateScrollDrift() {
@@ -73,10 +96,10 @@ export class FcNodeDraggingService {
   private resizeCanvas(draggedNode: FcNode, nodeElement: HTMLElement) {
     if (this.automaticResize && !this.modelService.isDropSource()) {
       const canvasElement = this.modelService.canvasHtmlElement;
-      if (canvasElement.offsetWidth < draggedNode.x + nodeElement.offsetWidth + FlowchartConstants.canvasResizeThreshold) {
+      if (canvasElement.offsetWidth < draggedNode.x! + nodeElement.offsetWidth + FlowchartConstants.canvasResizeThreshold) {
         canvasElement.style.width = canvasElement.offsetWidth + FlowchartConstants.canvasResizeStep + 'px';
       }
-      if (canvasElement.offsetHeight < draggedNode.y + nodeElement.offsetHeight + FlowchartConstants.canvasResizeThreshold) {
+      if (canvasElement.offsetHeight < draggedNode.y! + nodeElement.offsetHeight + FlowchartConstants.canvasResizeThreshold) {
         canvasElement.style.height = canvasElement.offsetHeight + FlowchartConstants.canvasResizeStep + 'px';
       }
     }
@@ -96,33 +119,33 @@ export class FcNodeDraggingService {
     this.nodeDraggingScope.shadowElements.length = 0;
     this.destinationHtmlElements.length = 0;
     this.oldDisplayStyles.length = 0;
-    const elements: Array<JQuery<HTMLElement>> = [];
+    const elements: Array<HTMLElement> = [];
     const nodes: Array<FcNode> = [];
     if (this.modelService.nodes.isSelected(node)) {
       const selectedNodes = this.modelService.nodes.getSelectedNodes();
       for (const selectedNode of selectedNodes) {
-        const element = $(this.modelService.nodes.getHtmlElement(selectedNode.id));
-        elements.push(element);
-        nodes.push(selectedNode);
+        const element = this.modelService.nodes.getHtmlElement(selectedNode.id);
+        if (element) {
+          elements.push(element);
+          nodes.push(selectedNode);
+        }
       }
     } else {
-      elements.push($(event.target as HTMLElement));
+      elements.push(event.target as HTMLElement);
       nodes.push(node);
     }
     const offsetsX: number[] = [];
     const offsetsY: number[] = [];
     for (const element of elements) {
-      offsetsX.push(parseInt(element.css('left'), 10) - event.clientX);
-      offsetsY.push(parseInt(element.css('top'), 10) - event.clientY);
+      const style = getComputedStyle(element);
+      offsetsX.push(parseInt(style.left, 10) - event.clientX);
+      offsetsY.push(parseInt(style.top, 10) - event.clientY);
     }
     const originalEvent: Event | any = (event as any).originalEvent || event;
     if (this.modelService.isDropSource()) {
-      if (nodeDropScope.dropElement) {
-        nodeDropScope.dropElement.parentNode.removeChild(nodeDropScope.dropElement);
-        nodeDropScope.dropElement = null;
-      }
-      nodeDropScope.dropElement = elements[0][0].cloneNode(true) as NodeDropElement;
-      const offset = $(this.modelService.canvasHtmlElement).offset();
+      this.removeDropElement();
+      nodeDropScope.dropElement = elements[0].cloneNode(true) as NodeDropElement;
+      const offset = this.getCanvasOffset();
       nodeDropScope.dropElement.offsetInfo = {
         offsetX: Math.round(offsetsX[0] + offset.left),
         offsetY: Math.round(offsetsY[0] + offset.top)
@@ -145,10 +168,10 @@ export class FcNodeDraggingService {
       } else {
         const target: HTMLElement = event.target as HTMLElement;
         const cloneNode = target.cloneNode(true);
-        target.parentNode.insertBefore(cloneNode, target);
+        target.parentNode!.insertBefore(cloneNode, target);
         target.style.visibility = 'collapse';
         setTimeout(() => {
-          target.parentNode.removeChild(cloneNode);
+          target.parentNode!.removeChild(cloneNode);
           target.style.visibility = 'visible';
         }, 0);
       }
@@ -158,7 +181,7 @@ export class FcNodeDraggingService {
     this.lastScrollTop = this.scrollParent.scrollTop;
     this.nodeDraggingScope.draggedNodes = nodes;
     for (let i = 0; i < elements.length; i++) {
-      this.draggedElements.push(elements[i][0]);
+      this.draggedElements.push(elements[i]);
       this.dragOffsets.push(
         {
           x: offsetsX[i],
@@ -171,14 +194,11 @@ export class FcNodeDraggingService {
       for (let i = 0; i < this.draggedElements.length; i++) {
         const dragOffset = this.dragOffsets[i];
         const draggedNode = this.nodeDraggingScope.draggedNodes[i];
-        const shadowElement = $(`<div style="position: absolute; opacity: 0.7; ` +
-                                `top: ${this.getYCoordinate(dragOffset.y + event.clientY)}px; ` +
-                                `left: ${this.getXCoordinate(dragOffset.x + event.clientX)}px; ">` +
-                                `<div class="innerNode"><p style="padding: 0 15px;">${draggedNode.name}</p> </div></div>`);
-        const targetInnerNode = $(this.draggedElements[i]).children()[0];
-        shadowElement.children()[0].style.backgroundColor = targetInnerNode.style.backgroundColor;
+        const shadowElement = this.createShadowElement(draggedNode, this.draggedElements[i]);
+        shadowElement.style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
+        shadowElement.style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
         this.nodeDraggingScope.shadowElements.push(shadowElement);
-        this.modelService.canvasHtmlElement.appendChild(this.nodeDraggingScope.shadowElements[i][0]);
+        this.modelService.canvasHtmlElement.appendChild(shadowElement);
       }
     }
     originalEvent.dataTransfer.setData('text', 'Just to support firefox');
@@ -187,10 +207,10 @@ export class FcNodeDraggingService {
     } else {
       this.draggedElements.forEach((draggedElement) => {
         const cloneNode = draggedElement.cloneNode(true);
-        draggedElement.parentNode.insertBefore(cloneNode, draggedElement);
+        draggedElement.parentNode!.insertBefore(cloneNode, draggedElement);
         draggedElement.style.visibility = 'collapse';
         setTimeout(() => {
-          draggedElement.parentNode.removeChild(cloneNode);
+          draggedElement.parentNode!.removeChild(cloneNode);
           draggedElement.style.visibility = 'visible';
         }, 0);
       });
@@ -205,16 +225,30 @@ export class FcNodeDraggingService {
     }
   }
 
-  public drop(event: Event | any): boolean {
+  public destroy() {
+    // The browser does not send dragend to a node that is already removed from the page.
+    if (this.modelService.isDropSource()) {
+      this.removeDropElement();
+    }
+  }
+
+  private removeDropElement() {
+    if (nodeDropScope.dropElement) {
+      nodeDropScope.dropElement.remove();
+      nodeDropScope.dropElement = null;
+    }
+  }
+
+  public drop(event: Event | any): boolean | undefined {
     if (this.modelService.isDropSource()) {
       event.preventDefault();
       return false;
     }
-    let dropNode: FcNode = null;
+    let dropNode: FcNode | null = null;
     const originalEvent: Event | any = (event as any).originalEvent || event;
     const infoText = originalEvent.dataTransfer.getData('text');
     if (infoText) {
-      let dropNodeInfo: DropNodeInfo = null;
+      let dropNodeInfo: DropNodeInfo | null = null;
       try {
         dropNodeInfo = JSON.parse(infoText);
       } catch (e) {/**/}
@@ -222,7 +256,7 @@ export class FcNodeDraggingService {
         if (this.modelService.canvasHtmlElement.id &&
           this.modelService.canvasHtmlElement.id === dropNodeInfo.dropTargetId) {
           dropNode = dropNodeInfo.node;
-          const offset = $(this.modelService.canvasHtmlElement).offset();
+          const offset = this.getCanvasOffset();
           const x = event.clientX - offset.left;
           const y = event.clientY - offset.top;
           dropNode.x = Math.round(this.getXCoordinate(dropNodeInfo.offsetX + x));
@@ -275,7 +309,7 @@ export class FcNodeDraggingService {
     this.compensateScrollDrift();
     if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
       if (this.nodeDraggingScope.draggedNodes.length) {
-        return this.applyFunction(() => {
+        return this.renderFunction(() => {
           for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
             const draggedNode = this.nodeDraggingScope.draggedNodes[i];
             const dragOffset = this.dragOffsets[i];
@@ -301,8 +335,8 @@ export class FcNodeDraggingService {
         for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
           const draggedNode = this.nodeDraggingScope.draggedNodes[i];
           const dragOffset = this.dragOffsets[i];
-          this.nodeDraggingScope.shadowElements[i].css('left', this.getXCoordinate(dragOffset.x + event.clientX) + 'px');
-          this.nodeDraggingScope.shadowElements[i].css('top', this.getYCoordinate(dragOffset.y + event.clientY) + 'px');
+          this.nodeDraggingScope.shadowElements[i].style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
+          this.nodeDraggingScope.shadowElements[i].style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
           this.resizeCanvas(draggedNode, this.draggedElements[i]);
         }
         event.preventDefault();
@@ -312,10 +346,7 @@ export class FcNodeDraggingService {
 
   public dragend(_event: Event | any) {
     this.applyFunction(() => {
-      if (nodeDropScope.dropElement) {
-        nodeDropScope.dropElement.parentNode.removeChild(nodeDropScope.dropElement);
-        nodeDropScope.dropElement = null;
-      }
+      this.removeDropElement();
       if (this.modelService.isDropSource()) {
         return;
       }
@@ -323,9 +354,9 @@ export class FcNodeDraggingService {
         for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
           const draggedNode = this.nodeDraggingScope.draggedNodes[i];
           const shadowElement = this.nodeDraggingScope.shadowElements[i];
-          draggedNode.x = parseInt(shadowElement.css('left').replace('px', ''), 10);
-          draggedNode.y = parseInt(shadowElement.css('top').replace('px', ''), 10);
-          this.modelService.canvasHtmlElement.removeChild(shadowElement[0]);
+          draggedNode.x = parseInt(shadowElement.style.left, 10);
+          draggedNode.y = parseInt(shadowElement.style.top, 10);
+          this.modelService.canvasHtmlElement.removeChild(shadowElement);
         }
         this.nodeDraggingScope.shadowElements.length = 0;
         this.modelService.notifyModelChanged();
@@ -343,25 +374,25 @@ export class FcNodeDraggingService {
 
 export interface NodeDraggingScope {
   draggedNodes: Array<FcNode>;
-  shadowElements: Array<JQuery<HTMLElement>>;
+  shadowElements: Array<HTMLElement>;
   shadowDragStarted: boolean;
-  dropElement: HTMLElement;
+  dropElement: HTMLElement | null;
 }
 
 export interface NodeDropElement extends HTMLElement {
-  offsetInfo?: {
+  offsetInfo: {
     offsetX: number;
     offsetY: number;
   };
 }
 
 export interface NodeDropScope {
-  dropElement: NodeDropElement;
+  dropElement: NodeDropElement | null;
 }
 
 export interface DropNodeInfo {
   node: FcNode;
-  dropTargetId: string;
+  dropTargetId?: string;
   offsetX: number;
   offsetY: number;
 }

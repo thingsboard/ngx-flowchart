@@ -24,17 +24,17 @@ export class FcRectangleSelectService {
 
   private readonly modelService: FcModelService;
   private readonly selectElement: HTMLElement;
-  private readonly $canvasElement: JQuery<HTMLElement>;
-  private readonly $scrollParent: JQuery<HTMLElement>;
+  private readonly scrollParent: HTMLElement;
   private readonly applyFunction: <T>(fn: (...args: any[]) => T) => T;
+
+  private readonly onDocumentMouseUp = (e: MouseEvent) => this.mouseup(e);
 
   constructor(modelService: FcModelService,
               selectElement: HTMLElement,
               applyFunction: <T>(fn: (...args: any[]) => T) => T) {
     this.modelService = modelService;
     this.selectElement = selectElement;
-    this.$canvasElement = $(this.modelService.canvasHtmlElement);
-    this.$scrollParent = $(scrollparent(this.modelService.canvasHtmlElement));
+    this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
     this.applyFunction = applyFunction;
   }
 
@@ -42,59 +42,61 @@ export class FcRectangleSelectService {
     if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
       && this.selectElement.hidden) {
       this.selectElement.hidden = false;
-      const offset = this.$canvasElement.offset();
-      this.selectRect.x1 = Math.round(e.pageX - offset.left);
-      this.selectRect.y1 = Math.round(e.pageY - offset.top);
+      const canvasBox = this.modelService.canvasHtmlElement.getBoundingClientRect();
+      this.selectRect.x1 = Math.round(e.clientX - canvasBox.left);
+      this.selectRect.y1 = Math.round(e.clientY - canvasBox.top);
       this.selectRect.x2 = this.selectRect.x1;
       this.selectRect.y2 = this.selectRect.y1;
       this.updateSelectRect();
+      // The button may be released outside the canvas, where its own handler does not fire.
+      document.addEventListener('mouseup', this.onDocumentMouseUp, true);
     }
   }
 
   public mousemove(e: MouseEvent) {
     if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
       && !this.selectElement.hidden) {
-      const offset = this.$canvasElement.offset();
-      this.selectRect.x2 = Math.round(e.pageX - offset.left);
-      this.selectRect.y2 = Math.round(e.pageY - offset.top);
-      this.updateScroll(offset);
+      const canvasBox = this.modelService.canvasHtmlElement.getBoundingClientRect();
+      this.selectRect.x2 = Math.round(e.clientX - canvasBox.left);
+      this.selectRect.y2 = Math.round(e.clientY - canvasBox.top);
+      this.updateScroll(canvasBox);
       this.updateSelectRect();
     }
   }
 
-  private updateScroll(offset: JQuery.Coordinates) {
-    const rect = this.$scrollParent[0].getBoundingClientRect();
-    const bottom = rect.bottom - offset.top;
-    const right = rect.right - offset.left;
-    const top = rect.top - offset.top;
-    const left = rect.left - offset.left;
+  private updateScroll(canvasBox: DOMRect) {
+    const rect = this.scrollParent.getBoundingClientRect();
+    const bottom = rect.bottom - canvasBox.top;
+    const right = rect.right - canvasBox.left;
+    const top = rect.top - canvasBox.top;
+    const left = rect.left - canvasBox.left;
     if (this.selectRect.y2 - top < 25) {
       const topScroll = 25 - (this.selectRect.y2 - top);
-      const scroll = this.$scrollParent.scrollTop();
-      this.$scrollParent.scrollTop(scroll - topScroll);
+      this.scrollParent.scrollTop -= topScroll;
     } else if (bottom - this.selectRect.y2 < 40) {
       const bottomScroll = 40 - (bottom - this.selectRect.y2);
-      const scroll = this.$scrollParent.scrollTop();
-      this.$scrollParent.scrollTop(scroll + bottomScroll);
+      this.scrollParent.scrollTop += bottomScroll;
     }
     if (this.selectRect.x2 - left < 25) {
       const leftScroll = 25 - (this.selectRect.x2 - left);
-      const scroll = this.$scrollParent.scrollLeft();
-      this.$scrollParent.scrollLeft(scroll - leftScroll);
+      this.scrollParent.scrollLeft -= leftScroll;
     } else if (right - this.selectRect.x2 < 40) {
       const rightScroll = 40 - (right - this.selectRect.x2);
-      const scroll = this.$scrollParent.scrollLeft();
-      this.$scrollParent.scrollLeft(scroll + rightScroll);
+      this.scrollParent.scrollLeft += rightScroll;
     }
   }
 
   public mouseup(e: MouseEvent) {
-    if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
-      && !this.selectElement.hidden) {
+    if (e.button === 0 && !this.selectElement.hidden) {
+      document.removeEventListener('mouseup', this.onDocumentMouseUp, true);
       const rectBox = this.selectElement.getBoundingClientRect() as FcRectBox;
       this.selectElement.hidden = true;
       this.selectObjects(rectBox);
     }
+  }
+
+  public destroy() {
+    document.removeEventListener('mouseup', this.onDocumentMouseUp, true);
   }
 
   private updateSelectRect() {

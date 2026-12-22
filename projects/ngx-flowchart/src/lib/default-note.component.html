@@ -1,16 +1,22 @@
 @if (modelservice.isEditable() && !note.readonly && edit) {
-  <div class="fc-noselect fc-nodeedit"
+  <div class="fc-noselect fc-nodeedit" role="button" tabindex="0" aria-label="Edit"
+       (keydown.enter)="$any($event.currentTarget).click()"
+       (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()"
        (mousedown)="$event.stopPropagation()"
        (click)="noteEdit($event)">
-    <i class="fa fa-pencil" aria-hidden="true"></i>
+    <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+      <path d="M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z"/>
+    </svg>
   </div>
-  <div class="fc-noselect fc-nodedelete"
+  <div class="fc-noselect fc-nodedelete" role="button" tabindex="0" aria-label="Delete"
+       (keydown.enter)="$any($event.currentTarget).click()"
+       (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()"
        (mousedown)="$event.stopPropagation()"
        (click)="noteDelete($event)">
     &times;
   </div>
 }
 <div class="fc-default-note-content"
-     (dblclick)="userNoteCallbacks?.doubleClick?.($event, note)">
+     (dblclick)="userNoteCallbacks.doubleClick?.($event, note)">
   <div class="fc-default-note-text">{{ note.content || '' }}</div>
 </div>

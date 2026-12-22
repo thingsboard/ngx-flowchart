@@ -1,4 +1,5 @@
-<div (click)="canvasClick($event)" class="fc-canvas-container">
+<!-- eslint-disable @angular-eslint/template/mouse-events-have-key-events -- edges are pointer targets, hovering only highlights them -->
+<div class="fc-canvas-container">
   @for (note of (model.notes || []); track note) {
     <fc-note
       [note]="note"
@@ -41,10 +42,10 @@
     @if (dragAnimation === flowchartConstants.dragAnimationRepaint && edgeDraggingService.edgeDragging.isDragging) {
       <g>
         <path [class]="flowchartConstants.edgeClass + ' ' + flowchartConstants.draggingClass"
-        [attr.d]="edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2, edgeStyle)"></path>
+        [attr.d]="edgeDrawingService.getEdgeDAttribute(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!, edgeStyle)"></path>
         <circle class="edge-endpoint" r="4"
-          [attr.cx]="edgeDraggingService.edgeDragging.dragPoint2.x"
-          [attr.cy]="edgeDraggingService.edgeDragging.dragPoint2.y">
+          [attr.cx]="edgeDraggingService.edgeDragging.dragPoint2!.x"
+          [attr.cy]="edgeDraggingService.edgeDragging.dragPoint2!.y">
         </circle>
       </g>
     }
@@ -74,8 +75,8 @@
     <div
       [class]="'fc-noselect ' + flowchartConstants.edgeLabelClass"
       [style]="{
-        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).y)+'px',
-        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1, edgeDraggingService.edgeDragging.dragPoint2).x)+'px'
+        top: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).y)+'px',
+        left: (edgeDrawingService.getEdgeCenter(edgeDraggingService.edgeDragging.dragPoint1!, edgeDraggingService.edgeDragging.dragPoint2!).x)+'px'
       }">
       <div class="fc-edge-label-text">
         @if (edgeDraggingService.edgeDragging.dragLabel) {
@@ -85,6 +86,8 @@
     </div>
   }
   @for (edge of model.edges; track edge) {
+    @let labelPosition = getEdgeLabelPosition(edge);
+    <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -- edges are selected with the pointer -->
     <div
       (mousedown)="edgeMouseDown($event, edge)"
       (click)="edgeClick($event, edge)"
@@ -97,18 +100,24 @@
                         edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeLabelClass ||
                         edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeLabelClass ||
                         flowchartConstants.edgeLabelClass)"
-      [style]="{
-        top: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).y)+'px',
-        left: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).x)+'px'
-      }">
+      [style.top.px]="labelPosition.y"
+      [style.left.px]="labelPosition.x">
       <div class="fc-edge-label-text">
         @if (modelService.isEditable()) {
-          <div class="fc-noselect fc-nodeedit" (click)="edgeEdit($event, edge)">
-            <i class="fa fa-pencil" aria-hidden="true"></i>
+          <div class="fc-noselect fc-nodeedit" role="button" tabindex="0" aria-label="Edit"
+               (keydown.enter)="$any($event.currentTarget).click()"
+               (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()"
+               (click)="edgeEdit($event, edge)">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+              <path d="M3 17 14 6l4 4L7 21H3zM15.5 4.5 17 3l4 4-1.5 1.5z"/>
+            </svg>
           </div>
         }
         @if (modelService.isEditable()) {
-          <div class="fc-noselect fc-nodedelete" (click)="edgeRemove($event, edge)">
+          <div class="fc-noselect fc-nodedelete" role="button" tabindex="0" aria-label="Delete"
+               (keydown.enter)="$any($event.currentTarget).click()"
+               (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()"
+               (click)="edgeRemove($event, edge)">
             &times;
           </div>
         }

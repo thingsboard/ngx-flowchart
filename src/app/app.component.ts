@@ -5,7 +5,6 @@
 import { AfterViewInit, Component, HostBinding, HostListener, ViewChild } from '@angular/core';
 import { FcModel, FcNode, FcNote, FlowchartConstants, NgxFlowchartComponent, UserCallbacks } from 'ngx-flowchart-dev';
 import { of } from 'rxjs';
-import { DELETE } from '@angular/cdk/keycodes';
 
 @Component({
   selector: 'app-root',
@@ -19,13 +18,13 @@ export class AppComponent implements AfterViewInit {
 
   flowchartConstants = FlowchartConstants;
 
-  nodeTypesFlowchartselected = [];
+  nodeTypesFlowchartselected: any[] = [];
   nodeTypesModel: FcModel = {
     nodes: [],
     edges: []
   };
 
-  flowchartselected = [];
+  flowchartselected: any[] = [];
   model: FcModel = {
     nodes: [],
     edges: [],
@@ -53,7 +52,7 @@ export class AppComponent implements AfterViewInit {
     ,
     createEdge: (_event, edge) => {
       if (!edge.label) {
-        edge.label = prompt('Enter a link label:', 'New label');
+        edge.label = prompt('Enter a link label:', 'New label') ?? undefined;
       }
       return of(edge);
     },
@@ -117,7 +116,7 @@ export class AppComponent implements AfterViewInit {
     }
   };
 
-  @ViewChild('fcCanvas', {static: true}) fcCanvas: NgxFlowchartComponent;
+  @ViewChild('fcCanvas', {static: true}) fcCanvas!: NgxFlowchartComponent;
 
   constructor() {
     this.initData();
@@ -242,7 +241,7 @@ export class AppComponent implements AfterViewInit {
         }
       ]
     );
-    this.model.notes.push(...
+    this.model.notes!.push(...
       [
         {
           id: 'note-1',
@@ -277,7 +276,7 @@ export class AppComponent implements AfterViewInit {
 
   @HostListener('keydown', ['$event'])
   public onKeydown(event: KeyboardEvent) {
-    if (event.keyCode === DELETE) {
+    if (event.key === 'Delete') {
       this.fcCanvas.modelService.deleteSelected();
     }
   }
@@ -295,7 +294,7 @@ export class AppComponent implements AfterViewInit {
       height: 120,
       content
     };
-    this.model.notes.push(note);
+    this.model.notes!.push(note);
   }
 
   public addNewNode() {

@@ -1,0 +1,16 @@
+# Angular 20 pins these versions exactly, and the pinned ones have known
+# vulnerabilities. Drop an entry once Angular ships the fixed version itself.
+overrides:
+  "@angular/build>vite": ^7.3.8
+  "@angular/build>semver": 7.8.6
+  "@angular/cli>semver": 7.8.6
+  "@angular-eslint/schematics>semver": 7.8.6
+  # Only Angular's unit-test builder needs Vitest 3, and this workspace runs Vitest directly.
+  "@angular/build>vitest:peer": "5"
+
+# These packages work from prebuilt binaries, so their install scripts are not needed.
+allowBuilds:
+  "@parcel/watcher": false
+  esbuild: false
+  lmdb: false
+  msgpackr-extract: false

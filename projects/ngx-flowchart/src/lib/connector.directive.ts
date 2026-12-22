@@ -13,28 +13,28 @@ import { FcModelService } from './model.service';
 export class FcConnectorDirective implements OnInit, OnChanges {
 
   @Input()
-  callbacks: FcCallbacks;
+  callbacks!: FcCallbacks;
 
   @Input()
-  modelservice: FcModelService;
+  modelservice!: FcModelService;
 
   @Input()
-  connector: FcConnector;
+  connector!: FcConnector;
 
   @Input()
-  nodeRectInfo: FcNodeRectInfo;
+  nodeRectInfo!: FcNodeRectInfo;
 
   @Input()
-  mouseOverConnector: FcConnector;
+  mouseOverConnector!: FcConnector | null;
 
   constructor(public elementRef: ElementRef<HTMLElement>) {
   }
 
   ngOnInit(): void {
-    const element = $(this.elementRef.nativeElement);
-    element.addClass(FlowchartConstants.connectorClass);
+    const element = this.elementRef.nativeElement;
+    element.classList.add(FlowchartConstants.connectorClass);
     if (this.modelservice.isEditable()) {
-      element.attr('draggable', 'true');
+      element.setAttribute('draggable', 'true');
       this.updateConnectorClass();
     }
     const connectorRectInfo: FcConnectorRectInfo = {
@@ -62,20 +62,8 @@ export class FcConnectorDirective implements OnInit, OnChanges {
   }
 
   private updateConnectorClass() {
-    const element = $(this.elementRef.nativeElement);
-    if (this.connector === this.mouseOverConnector) {
-      element.addClass(FlowchartConstants.hoverClass);
-    } else {
-      element.removeClass(FlowchartConstants.hoverClass);
-    }
-  }
-
-  @HostListener('dragover', ['$event'])
-  dragover(_event: Event | any) {
-    // Skip - conflict with magnet
-    /* if (this.modelservice.isEditable()) {
-      return this.callbacks.edgeDragoverConnector(event, this.connector);
-    }*/
+    const element = this.elementRef.nativeElement;
+    element.classList.toggle(FlowchartConstants.hoverClass, this.connector === this.mouseOverConnector);
   }
 
   @HostListener('drop', ['$event'])

@@ -5,7 +5,7 @@
     "declaration": true,
     "declarationMap": true,
     "inlineSources": true,
-    "types": ["jquery"]
+    "types": []
   },
   "exclude": [
     "**/*.spec.ts"
