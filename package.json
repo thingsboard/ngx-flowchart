@@ -1,6 +1,6 @@
 {
   "name": "ngx-flowchart-demo",
-  "version": "4.1.1",
+  "version": "4.1.2",
   "license": "Apache-2.0",
   "scripts": {
     "ng": "ng",
@@ -14,40 +14,34 @@
     "license:banner:check": "node scripts/license-banner.mjs --check"
   },
   "private": true,
-  "peerDependencies": {
-    "jquery": "^3.7.1"
-  },
   "devDependencies": {
-    "@angular-devkit/core": "20.3.32",
-    "@angular-devkit/schematics": "20.3.32",
-    "@angular/animations": "20.3.27",
-    "@angular/build": "20.3.32",
+    "@angular/build": "20.3.43",
     "@angular/cdk": "^20.2.14",
-    "@angular/cli": "20.3.32",
-    "@angular/common": "20.3.27",
-    "@angular/compiler": "20.3.27",
-    "@angular/compiler-cli": "20.3.27",
-    "@angular/core": "20.3.27",
-    "@angular/forms": "20.3.27",
-    "@angular/platform-browser": "20.3.27",
-    "@angular/platform-browser-dynamic": "20.3.27",
-    "@angular/router": "20.3.27",
+    "@angular/cli": "20.3.43",
+    "@angular/common": "20.3.36",
+    "@angular/compiler": "20.3.36",
+    "@angular/compiler-cli": "20.3.36",
+    "@angular/core": "20.3.36",
+    "@angular/platform-browser": "20.3.36",
+    "@angular/platform-browser-dynamic": "20.3.36",
+    "@eslint/js": "9.39.5",
     "@types/jquery": "^3.5.34",
-    "@types/node": "22.20.1",
     "angular-eslint": "~20.7.0",
     "eslint": "9.39.5",
-    "eslint-plugin-import": "^2.32.0",
-    "eslint-plugin-jsdoc": "^63.3.2",
-    "eslint-plugin-prefer-arrow": "^1.2.3",
-    "jquery": "^3.7.1",
+    "jquery": "^3.8.0",
     "ng-packagr": "~20.3.2",
     "rxjs": "~7.8.2",
-    "ts-node": "^10.9.2",
     "typescript": "~5.9.3",
-    "typescript-eslint": "^8.65.0",
+    "typescript-eslint": "^8.77.0",
     "zone.js": "~0.15.1"
   },
   "dependencies": {
-    "tslib": "^2.8.1"
+    "tslib": "^2.9.1"
+  },
+  "resolutions": {
+    "@angular/build/vite": "^7.3.8",
+    "@angular/build/semver": "7.8.6",
+    "@angular/cli/semver": "7.8.6",
+    "angular-eslint/@angular-eslint/schematics/semver": "7.8.6"
   }
 }
