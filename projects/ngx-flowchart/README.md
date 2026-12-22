@@ -42,7 +42,6 @@ install different software. Reference a release branch by git ref instead:
 
 | Package | Version |
 |---|---|
-| `@angular/common` | `^20.3.0` |
 | `@angular/core` | `^20.3.0` |
 | `rxjs` | `^6.5.3 \|\| ^7.4.0` |
 
