@@ -5,7 +5,6 @@
 import { AfterViewInit, Component, HostBinding, HostListener, ViewChild } from '@angular/core';
 import { FcModel, FcNode, FcNote, FlowchartConstants, NgxFlowchartComponent, UserCallbacks } from 'ngx-flowchart-dev';
 import { of } from 'rxjs';
-import { DELETE } from '@angular/cdk/keycodes';
 
 @Component({
   selector: 'app-root',
@@ -277,7 +276,7 @@ export class AppComponent implements AfterViewInit {
 
   @HostListener('keydown', ['$event'])
   public onKeydown(event: KeyboardEvent) {
-    if (event.keyCode === DELETE) {
+    if (event.key === 'Delete') {
       this.fcCanvas.modelService.deleteSelected();
     }
   }

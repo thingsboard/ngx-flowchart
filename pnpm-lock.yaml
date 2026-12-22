@@ -198,9 +198,6 @@ importers:
       '@angular/build':
         specifier: 20.3.43
         version: 20.3.43(@angular/compiler-cli@20.3.36(@angular/compiler@20.3.36)(supports-color@7.2.0)(typescript@5.9.3))(@angular/compiler@20.3.36)(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(@angular/platform-browser@20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1)))(chokidar@4.0.3)(less@4.9.1(supports-color@7.2.0))(ng-packagr@20.3.2(@angular/compiler-cli@20.3.36(@angular/compiler@20.3.36)(supports-color@7.2.0)(typescript@5.9.3))(supports-color@7.2.0)(tslib@2.9.1)(typescript@5.9.3))(postcss@8.5.35)(supports-color@7.2.0)(tslib@2.9.1)(typescript@5.9.3)
-      '@angular/cdk':
-        specifier: ^20.2.14
-        version: 20.2.14(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2)
       '@angular/cli':
         specifier: 20.3.43
         version: 20.3.43(chokidar@4.0.3)(supports-color@7.2.0)
@@ -219,9 +216,6 @@ importers:
       '@angular/platform-browser':
         specifier: 20.3.36
         version: 20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))
-      '@angular/platform-browser-dynamic':
-        specifier: 20.3.36
-        version: 20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/compiler@20.3.36)(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(@angular/platform-browser@20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1)))
       '@eslint/js':
         specifier: 9.39.5
         version: 9.39.5
@@ -419,13 +413,6 @@ packages:
       vitest:
         optional: true
 
-  '@angular/cdk@20.2.14':
-    resolution: {integrity: sha512-7bZxc01URbiPiIBWThQ69XwOxVduqEKN4PhpbF2AAyfMc/W8Hcr4VoIJOwL0O1Nkq5beS8pCAqoOeIgFyXd/kg==}
-    peerDependencies:
-      '@angular/common': ^20.0.0 || ^21.0.0
-      '@angular/core': ^20.0.0 || ^21.0.0
-      rxjs: ^6.5.3 || ^7.4.0
-
   '@angular/cli@20.3.43':
     resolution: {integrity: sha512-OzZKRhvtU08znrXN3uSYUqUSHmkqzF0Xa2pNLCYyFs1q7Pfe4CeD8zdF0UUL9umCyFXM/ywuxAQ7RLWsGJBPiQ==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0, npm: ^6.11.0 || ^7.5.6 || >=8.0.0, yarn: '>= 1.13.0'}
@@ -465,16 +452,6 @@ packages:
         optional: true
       zone.js:
         optional: true
-
-  '@angular/platform-browser-dynamic@20.3.36':
-    resolution: {integrity: sha512-ehhAbIuzRMgwy8HgFUfRlUaktJMu5BMAe6wMLvdrMjlWl467MNQF7ymHrWBG4RTfe4nO5JSGC8XN8/bfddT8uQ==}
-    engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
-    deprecated: '@angular/platform-browser-dynamic is deprecated. Use `@angular/platform-browser` instead.'
-    peerDependencies:
-      '@angular/common': 20.3.36
-      '@angular/compiler': 20.3.36
-      '@angular/core': 20.3.36
-      '@angular/platform-browser': 20.3.36
 
   '@angular/platform-browser@20.3.36':
     resolution: {integrity: sha512-OSPMyovo8KW6jupaZSILPdbTc2WhoivK8FuTfRdG0GlkI8s5TmPsfFw/6thTtGF5LYJvqu6E7M1OcWfI4tkv2Q==}
@@ -3732,14 +3709,6 @@ snapshots:
       - tsx
       - yaml
 
-  '@angular/cdk@20.2.14(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2)':
-    dependencies:
-      '@angular/common': 20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2)
-      '@angular/core': 20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1)
-      parse5: 8.1.1
-      rxjs: 7.8.2
-      tslib: 2.9.1
-
   '@angular/cli@20.3.43(chokidar@4.0.3)(supports-color@7.2.0)':
     dependencies:
       '@angular-devkit/architect': 0.2003.43(chokidar@4.0.3)
@@ -3799,14 +3768,6 @@ snapshots:
     optionalDependencies:
       '@angular/compiler': 20.3.36
       zone.js: 0.15.1
-
-  '@angular/platform-browser-dynamic@20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/compiler@20.3.36)(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(@angular/platform-browser@20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1)))':
-    dependencies:
-      '@angular/common': 20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2)
-      '@angular/compiler': 20.3.36
-      '@angular/core': 20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1)
-      '@angular/platform-browser': 20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))
-      tslib: 2.9.1
 
   '@angular/platform-browser@20.3.36(@angular/common@20.3.36(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))(rxjs@7.8.2))(@angular/core@20.3.36(@angular/compiler@20.3.36)(rxjs@7.8.2)(zone.js@0.15.1))':
     dependencies:
