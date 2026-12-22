@@ -33,7 +33,7 @@ install different software. Reference a release branch by git ref instead:
 ```json
 {
   "dependencies": {
-    "ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart.git#release/4.1.1"
+    "ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart.git#release/4.2.0"
   }
 }
 ```
@@ -42,19 +42,8 @@ install different software. Reference a release branch by git ref instead:
 
 | Package | Version |
 |---|---|
-| `@angular/common` | `^20.3.0` |
 | `@angular/core` | `^20.3.0` |
-| `jquery` | `^3.7.1` |
-
-jQuery must be available **as a global** — the library calls `$()` directly and
-never imports it. In an Angular CLI application, add it to the `scripts` array
-of your build target in `angular.json`:
-
-```json
-{
-  "scripts": ["node_modules/jquery/dist/jquery.min.js"]
-}
-```
+| `rxjs` | `^6.5.3 \|\| ^7.4.0` |
 
 ## Integration
 

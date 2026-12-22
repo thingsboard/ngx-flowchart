@@ -7,9 +7,8 @@
  * See LICENSE, NOTICE and licenses/LICENSE-ngFlowchart in this package.
  */
 import * as i0 from '@angular/core';
-import { EventEmitter, OnInit, AfterViewInit, OnChanges, ViewContainerRef, ElementRef, SimpleChanges, InjectionToken, Type, DoCheck, IterableDiffers, ChangeDetectorRef, NgZone } from '@angular/core';
+import { EventEmitter, OnInit, AfterViewInit, OnChanges, ViewContainerRef, ElementRef, SimpleChanges, InjectionToken, Type, DoCheck, OnDestroy, IterableDiffers, ChangeDetectorRef, NgZone } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
-import * as i8 from '@angular/common';
 
 declare class FcModelValidationService {
     validateModel(model: FcModel): FcModel;
@@ -41,12 +40,12 @@ declare abstract class AbstractFcModel<T> {
 }
 declare class ConnectorsModel extends AbstractFcModel<FcConnector> {
     constructor(modelService: FcModelService);
-    getConnector(connectorId: string): FcConnector;
-    getConnectorRectInfo(connectorId: string): FcConnectorRectInfo;
+    getConnector(connectorId: string): FcConnector | undefined;
+    getConnectorRectInfo(connectorId: string): FcConnectorRectInfo | undefined;
     setConnectorRectInfo(connectorId: string, connectorRectInfo: FcConnectorRectInfo): void;
     private _getCoords;
-    getCoords(connectorId: string): FcCoords;
-    getCenteredCoord(connectorId: string): FcCoords;
+    getCoords(connectorId: string): FcPoint;
+    getCenteredCoord(connectorId: string): FcPoint;
 }
 declare class NodesModel extends AbstractFcModel<FcNode> {
     constructor(modelService: FcModelService);
@@ -57,19 +56,19 @@ declare class NodesModel extends AbstractFcModel<FcNode> {
     handleClicked(node: FcNode, ctrlKey?: boolean): void;
     private _addNode;
     getConnectorIds(node: FcNode): Array<string>;
-    getNodeByConnectorId(connectorId: string): FcNode;
-    getHtmlElement(nodeId: string): HTMLElement;
+    getNodeByConnectorId(connectorId: string): FcNode | null;
+    getHtmlElement(nodeId: string): HTMLElement | undefined;
     setHtmlElement(nodeId: string, element: HTMLElement): void;
 }
 declare class EdgesModel extends AbstractFcModel<FcEdge> {
     constructor(modelService: FcModelService);
-    sourceCoord(edge: FcEdge): FcCoords;
-    destCoord(edge: FcEdge): FcCoords;
+    sourceCoord(edge: FcEdge): FcPoint;
+    destCoord(edge: FcEdge): FcPoint;
     delete(edge: FcEdge): void;
     getSelectedEdges(): Array<FcEdge>;
     handleEdgeMouseClick(edge: FcEdge, ctrlKey?: boolean): void;
     putEdge(edge: FcEdge): void;
-    _addEdge(event: Event, sourceConnector: FcConnector, destConnector: FcConnector, label: string): void;
+    _addEdge(event: Event, sourceConnector: FcConnector, destConnector: FcConnector, label: string | undefined): void;
 }
 declare class NotesModel extends AbstractFcModel<FcNote> {
     constructor(modelService: FcModelService);
@@ -85,24 +84,28 @@ declare class FcModelService {
     connectorsRectInfos: ConnectorRectInfoMap;
     nodesHtmlElements: HtmlElementMap;
     canvasHtmlElement: HTMLElement;
-    dragImage: HTMLImageElement;
-    svgHtmlElement: SVGElement;
+    dragImage: HTMLImageElement | null;
+    svgHtmlElement: SVGElement | null;
     dropNode: (event: Event, node: FcNode) => void;
     createEdge: (event: Event, edge: FcEdge) => Observable<FcEdge>;
     edgeAddedCallback: (edge: FcEdge) => void;
     nodeRemovedCallback: (node: FcNode) => void;
     edgeRemovedCallback: (edge: FcEdge) => void;
     noteRemovedCallback: (note: FcNote) => void;
-    dropTargetId: string;
+    dropTargetId?: string;
     private readonly modelChanged;
     private readonly debouncer;
+    private readonly debouncerSubscription;
+    private detectChangesTimeout;
     connectors: ConnectorsModel;
     nodes: NodesModel;
     edges: EdgesModel;
     notes: NotesModel;
-    constructor(modelValidation: FcModelValidationService, model: FcModel, modelChanged: EventEmitter<any>, detectChangesSubject: Subject<any>, selectedObjects: any[], dropNode: (event: Event, node: FcNode) => void, createEdge: (event: Event, edge: FcEdge) => Observable<FcEdge>, edgeAddedCallback: (edge: FcEdge) => void, nodeRemovedCallback: (node: FcNode) => void, edgeRemovedCallback: (edge: FcEdge) => void, canvasHtmlElement: HTMLElement, svgHtmlElement: SVGElement, noteRemovedCallback?: (note: FcNote) => void);
+    constructor(modelValidation: FcModelValidationService, model: FcModel, modelChanged: EventEmitter<any>, detectChangesSubject: Subject<any>, selectedObjects: any[], dropNode: ((event: Event, node: FcNode) => void) | undefined, createEdge: ((event: Event, edge: FcEdge) => Observable<FcEdge>) | undefined, edgeAddedCallback: ((edge: FcEdge) => void) | undefined, nodeRemovedCallback: ((node: FcNode) => void) | undefined, edgeRemovedCallback: ((edge: FcEdge) => void) | undefined, canvasHtmlElement: HTMLElement, svgHtmlElement: SVGElement | null, noteRemovedCallback?: (note: FcNote) => void, applyFunction?: <T>(fn: (...args: any[]) => T) => T);
     notifyModelChanged(): void;
     detectChanges(): void;
+    setModel(model: FcModel): void;
+    destroy(): void;
     selectObject(object: any): void;
     deselectObject(object: any): void;
     toggleSelectedObject(object: any): void;
@@ -112,11 +115,11 @@ declare class FcModelService {
     isEditObject(object: any): boolean;
     private inRectBox;
     getItemInfoAtPoint(x: number, y: number): FcItemInfo;
-    getNoteAtPoint(x: number, y: number): FcNote;
+    getNoteAtPoint(x: number, y: number): FcNote | null;
     getNodesInNoteBounds(note: FcNote): FcNode[];
     getNotesInNoteBounds(note: FcNote): FcNote[];
-    getNodeAtPoint(x: number, y: number): FcNode;
-    getEdgeAtPoint(x: number, y: number): FcEdge;
+    getNodeAtPoint(x: number, y: number): FcNode | null;
+    getEdgeAtPoint(x: number, y: number): FcEdge | null;
     selectAllInRect(rectBox: FcRectBox): void;
     deleteSelected(): void;
     isEditable(): boolean;
@@ -128,12 +131,12 @@ declare class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChang
     private nodeComponentConfig;
     private elementRef;
     callbacks: FcCallbacks;
-    userNodeCallbacks: UserNodeCallbacks;
+    userNodeCallbacks: UserNodeCallbacks | undefined;
     node: FcNode;
     selected: boolean;
     edit: boolean;
     underMouse: boolean;
-    mouseOverConnector: FcConnector;
+    mouseOverConnector: FcConnector | null;
     modelservice: FcModelService;
     dragging: boolean;
     get nodeId(): string;
@@ -147,7 +150,6 @@ declare class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChang
     ngOnChanges(changes: SimpleChanges): void;
     private updateNodeClass;
     private updateNodeComponent;
-    private toggleClass;
     mousedown(event: MouseEvent): void;
     dragstart(event: Event | any): void;
     dragend(event: Event | any): void;
@@ -164,7 +166,7 @@ declare abstract class FcNodeComponent implements OnInit {
     selected: boolean;
     edit: boolean;
     underMouse: boolean;
-    mouseOverConnector: FcConnector;
+    mouseOverConnector: FcConnector | null;
     modelservice: FcModelService;
     dragging: boolean;
     flowchartConstants: {
@@ -218,18 +220,22 @@ declare class FcNoteDraggingService {
     private readonly modelService;
     private readonly automaticResize;
     private readonly applyFunction;
+    private readonly renderFunction;
+    private readonly runOutsideFunction;
     private readonly scrollParent;
     private state;
     private readonly onMouseMove;
     private readonly onMouseUp;
-    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean);
+    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, renderFunction: <T>(fn: (...args: any[]) => T) => T, runOutsideFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean);
     private updateScroll;
     private resizeCanvas;
     isDraggingNote(note: FcNote): boolean;
     startMove(event: MouseEvent, note: FcNote): void;
+    private listen;
     private commitMove;
     startResize(event: MouseEvent, note: FcNote, mode: NoteDragMode): void;
     private mousemove;
+    destroy(): void;
     private mouseup;
 }
 
@@ -341,13 +347,15 @@ interface FcCoords {
     x?: number;
     y?: number;
 }
+/** A point whose coordinates are both known. */
+type FcPoint = Required<FcCoords>;
 interface FcRectBox {
     top: number;
     left: number;
     right: number;
     bottom: number;
 }
-interface FcNote extends FcCoords {
+interface FcNote extends FcPoint {
     id: string;
     width: number;
     height: number;
@@ -387,9 +395,9 @@ interface FcEdge {
     active?: boolean;
 }
 interface FcItemInfo {
-    node?: FcNode;
-    edge?: FcEdge;
-    note?: FcNote;
+    node?: FcNode | null;
+    edge?: FcEdge | null;
+    note?: FcNote | null;
 }
 interface FcModel {
     nodes: Array<FcNode>;
@@ -428,9 +436,9 @@ interface FcCallbacks {
     nodeDragend: (event: Event | any) => void;
     edgeDragstart: (event: Event | any, connector: FcConnector) => void;
     edgeDragend: (event: Event | any) => void;
-    edgeDrop: (event: Event | any, targetConnector: FcConnector) => boolean;
-    edgeDragoverConnector: (event: Event | any, connector: FcConnector) => boolean;
-    edgeDragoverMagnet: (event: Event | any, connector: FcConnector) => boolean;
+    edgeDrop: (event: Event | any, targetConnector: FcConnector) => boolean | undefined;
+    edgeDragoverConnector: (event: Event | any, connector: FcConnector) => boolean | undefined;
+    edgeDragoverMagnet: (event: Event | any, connector: FcConnector) => boolean | undefined;
     edgeDragleaveMagnet: (event: Event | any) => void;
     nodeMouseOver: (event: MouseEvent, node: FcNode) => void;
     nodeMouseOut: (event: MouseEvent, node: FcNode) => void;
@@ -444,12 +452,8 @@ interface FcAdjacentList {
         outgoing: Array<string>;
     };
 }
-declare class BaseError {
-    constructor(...args: unknown[]);
-}
-declare class ModelvalidationError extends BaseError {
-    message: string;
-    constructor(message: string);
+declare class ModelvalidationError extends Error {
+    readonly name = "ModelvalidationError";
 }
 declare const fcTopSort: (graph: FcModel) => Array<string> | null;
 
@@ -463,31 +467,36 @@ declare class FcNodeDraggingService {
     private readonly automaticResize;
     private readonly dragAnimation;
     private readonly applyFunction;
+    private readonly renderFunction;
     private readonly scrollParent;
     private lastScrollLeft;
     private lastScrollTop;
-    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean, dragAnimation: string);
+    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, renderFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean, dragAnimation: string);
     private getCoordinate;
     private getXCoordinate;
     private getYCoordinate;
+    private getCanvasOffset;
+    private createShadowElement;
     private compensateScrollDrift;
     private resizeCanvas;
     isDraggingNode(node: FcNode): boolean;
     dragstart(event: Event | any, node: FcNode): void;
-    drop(event: Event | any): boolean;
-    dragover(event: Event | any): boolean;
+    destroy(): void;
+    private removeDropElement;
+    drop(event: Event | any): boolean | undefined;
+    dragover(event: Event | any): boolean | undefined;
     dragend(_event: Event | any): void;
 }
 interface NodeDraggingScope {
     draggedNodes: Array<FcNode>;
-    shadowElements: Array<JQuery<HTMLElement>>;
+    shadowElements: Array<HTMLElement>;
     shadowDragStarted: boolean;
-    dropElement: HTMLElement;
+    dropElement: HTMLElement | null;
 }
 
 declare class FcEdgeDrawingService {
-    getEdgeDAttribute(pt1: FcCoords, pt2: FcCoords, style: string): string;
-    getEdgeCenter(pt1: FcCoords, pt2: FcCoords): FcCoords;
+    getEdgeDAttribute(pt1: FcPoint, pt2: FcPoint, style: string): string;
+    getEdgeCenter(pt1: FcPoint, pt2: FcPoint): FcPoint;
     private computeEdgeTangentOffset;
     private computeEdgeSourceTangent;
     private computeEdgeDestinationTangent;
@@ -504,31 +513,33 @@ declare class FcEdgeDraggingService {
     private readonly modelValidation;
     private readonly edgeDrawingService;
     private readonly modelService;
-    private readonly model;
     private readonly isValidEdgeCallback;
     private readonly applyFunction;
+    private readonly renderFunction;
     private readonly dragAnimation;
     private readonly edgeStyle;
-    constructor(modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, modelService: FcModelService, model: FcModel, isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean, applyFunction: <T>(fn: (...args: any[]) => T) => T, dragAnimation: string, edgeStyle: string);
+    constructor(modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, modelService: FcModelService, isValidEdgeCallback: ((source: FcConnector, destination: FcConnector) => boolean) | null, applyFunction: <T>(fn: (...args: any[]) => T) => T, renderFunction: <T>(fn: (...args: any[]) => T) => T, dragAnimation: string, edgeStyle: string);
+    private get model();
     dragstart(event: Event | any, connector: FcConnector): void;
+    private updateShadowEdge;
     dragover(event: Event | any): void;
-    dragoverConnector(event: Event | any, connector: FcConnector): boolean;
+    dragoverConnector(event: Event | any, connector: FcConnector): boolean | undefined;
     dragleaveMagnet(_event: Event | any): void;
-    dragoverMagnet(event: Event | any, connector: FcConnector): boolean;
+    dragoverMagnet(event: Event | any, connector: FcConnector): boolean | undefined;
     dragend(event: Event | any): void;
-    drop(event: Event | any, targetConnector: FcConnector): boolean;
+    drop(event: Event | any, targetConnector: FcConnector): boolean | undefined;
 }
 interface EdgeDragging {
     isDragging: boolean;
     shadowDragStarted: boolean;
-    dragPoint1: FcCoords;
-    dragPoint2: FcCoords;
+    dragPoint1: FcPoint | null;
+    dragPoint2: FcPoint | null;
     dragLabel?: string;
     prevEdge?: FcEdge;
     magnetActive?: boolean;
-    gElement?: JQuery<Element>;
-    pathElement?: JQuery<Element>;
-    circleElement?: JQuery<Element>;
+    gElement?: SVGGElement;
+    pathElement?: SVGPathElement;
+    circleElement?: SVGCircleElement;
 }
 
 declare class FcMouseOverService {
@@ -543,28 +554,29 @@ declare class FcMouseOverService {
     edgeMouseLeave(_event: MouseEvent, _edge: FcEdge): void;
 }
 interface MouseOverScope {
-    connector: FcConnector;
-    edge: FcEdge;
-    node: FcNode;
+    connector: FcConnector | null;
+    edge: FcEdge | null;
+    node: FcNode | null;
 }
 
 declare class FcRectangleSelectService {
     private readonly selectRect;
     private readonly modelService;
     private readonly selectElement;
-    private readonly $canvasElement;
-    private readonly $scrollParent;
+    private readonly scrollParent;
     private readonly applyFunction;
+    private readonly onDocumentMouseUp;
     constructor(modelService: FcModelService, selectElement: HTMLElement, applyFunction: <T>(fn: (...args: any[]) => T) => T);
     mousedown(e: MouseEvent): void;
     mousemove(e: MouseEvent): void;
     private updateScroll;
     mouseup(e: MouseEvent): void;
+    destroy(): void;
     private updateSelectRect;
     private selectObjects;
 }
 
-declare class NgxFlowchartComponent implements OnInit, DoCheck {
+declare class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDestroy {
     private elementRef;
     private differs;
     private modelValidation;
@@ -580,11 +592,11 @@ declare class NgxFlowchartComponent implements OnInit, DoCheck {
     dragAnimation: string;
     nodeWidth: number;
     nodeHeight: number;
-    dropTargetId: string;
+    dropTargetId?: string;
     modelChanged: EventEmitter<any>;
     fitModelSizeByDefault: boolean;
     callbacks: FcCallbacks;
-    userNodeCallbacks: UserNodeCallbacks;
+    userNodeCallbacks?: UserNodeCallbacks;
     userNoteCallbacks: UserNoteCallbacks;
     modelService: FcModelService;
     nodeDraggingService: FcNodeDraggingService;
@@ -624,12 +636,17 @@ declare class NgxFlowchartComponent implements OnInit, DoCheck {
     private edgesDiffer;
     private notesDiffer;
     private readonly detectChangesSubject;
+    private readonly detectChangesSubscription;
+    private readonly mousemoveListener;
+    private readonly dragoverListener;
     constructor(elementRef: ElementRef<HTMLElement>, differs: IterableDiffers, modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, cd: ChangeDetectorRef, zone: NgZone);
     ngOnInit(): void;
+    ngOnChanges(changes: SimpleChanges): void;
+    ngOnDestroy(): void;
     ngDoCheck(): void;
     getEdgeDAttribute(edge: FcEdge): string;
+    getEdgeLabelPosition(edge: FcEdge): FcPoint;
     adjustCanvasSize(fit?: boolean): void;
-    canvasClick(_event: MouseEvent): void;
     edgeMouseDown(event: MouseEvent, _edge: FcEdge): void;
     edgeClick(event: MouseEvent, edge: FcEdge): void;
     edgeRemove(event: Event, edge: FcEdge): void;
@@ -640,6 +657,7 @@ declare class NgxFlowchartComponent implements OnInit, DoCheck {
     edgeMouseLeave(event: MouseEvent, edge: FcEdge): void;
     dragover(event: Event | any): void;
     drop(event: Event | any): void;
+    mouseenter(): void;
     mousedown(event: MouseEvent): void;
     mousemove(event: MouseEvent): void;
     mouseup(event: MouseEvent): void;
@@ -654,9 +672,9 @@ declare class FcMagnetDirective implements OnInit {
     connector: FcConnector;
     constructor(elementRef: ElementRef<HTMLElement>);
     ngOnInit(): void;
-    dragover(event: Event | any): boolean;
+    dragover(event: Event | any): boolean | undefined;
     dragleave(event: Event | any): void;
-    drop(event: Event | any): boolean;
+    drop(event: Event | any): boolean | undefined;
     dragend(event: Event | any): void;
     static ɵfac: i0.ɵɵFactoryDeclaration<FcMagnetDirective, never>;
     static ɵdir: i0.ɵɵDirectiveDeclaration<FcMagnetDirective, "[fc-magnet]", never, { "callbacks": { "alias": "callbacks"; "required": false; }; "connector": { "alias": "connector"; "required": false; }; }, {}, never, never, false, never>;
@@ -668,13 +686,12 @@ declare class FcConnectorDirective implements OnInit, OnChanges {
     modelservice: FcModelService;
     connector: FcConnector;
     nodeRectInfo: FcNodeRectInfo;
-    mouseOverConnector: FcConnector;
+    mouseOverConnector: FcConnector | null;
     constructor(elementRef: ElementRef<HTMLElement>);
     ngOnInit(): void;
     ngOnChanges(changes: SimpleChanges): void;
     private updateConnectorClass;
-    dragover(_event: Event | any): void;
-    drop(event: Event | any): boolean;
+    drop(event: Event | any): boolean | undefined;
     dragend(event: Event | any): void;
     dragstart(event: Event | any): void;
     mouseenter(event: MouseEvent): void;
@@ -699,9 +716,9 @@ declare class DefaultFcNoteComponent extends FcNoteComponent {
 
 declare class NgxFlowchartModule {
     static ɵfac: i0.ɵɵFactoryDeclaration<NgxFlowchartModule, never>;
-    static ɵmod: i0.ɵɵNgModuleDeclaration<NgxFlowchartModule, [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof FcNodeContainerComponent, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent], [typeof i8.CommonModule], [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent]>;
+    static ɵmod: i0.ɵɵNgModuleDeclaration<NgxFlowchartModule, [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof FcNodeContainerComponent, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent], never, [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent]>;
     static ɵinj: i0.ɵɵInjectorDeclaration<NgxFlowchartModule>;
 }
 
 export { DefaultFcNodeComponent, DefaultFcNoteComponent, FC_NODE_COMPONENT_CONFIG, FC_NOTE_COMPONENT_CONFIG, FcConnectorDirective, FcMagnetDirective, FcNodeComponent, FcNoteComponent, FcNoteContainerComponent, FlowchartConstants, ModelvalidationError, NgxFlowchartComponent, NgxFlowchartModule, NoteDragMode, fcTopSort };
-export type { FcAdjacentList, FcCallbacks, FcConnector, FcConnectorRectInfo, FcCoords, FcEdge, FcItemInfo, FcModel, FcNode, FcNodeComponentConfig, FcNodeRectInfo, FcNote, FcNoteComponentConfig, FcRectBox, UserCallbacks, UserNodeCallbacks, UserNoteCallbacks };
+export type { FcAdjacentList, FcCallbacks, FcConnector, FcConnectorRectInfo, FcCoords, FcEdge, FcItemInfo, FcModel, FcNode, FcNodeComponentConfig, FcNodeRectInfo, FcNote, FcNoteComponentConfig, FcPoint, FcRectBox, UserCallbacks, UserNodeCallbacks, UserNoteCallbacks };
