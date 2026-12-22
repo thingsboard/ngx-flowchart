@@ -152,12 +152,12 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     this.userNodeCallbacks = this.userCallbacks.nodeCallbacks;
     this.userNoteCallbacks = this.userCallbacks.noteCallbacks || {};
 
-    const element = $(this.elementRef.nativeElement);
+    const element = this.elementRef.nativeElement;
 
     this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged,
       this.detectChangesSubject, this.selectedObjects,
       this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved,
-      this.userCallbacks.edgeRemoved, element[0], element[0].querySelector('svg'), this.userCallbacks.noteRemoved);
+      this.userCallbacks.edgeRemoved, element, element.querySelector('svg'), this.userCallbacks.noteRemoved);
 
     if (this.dropTargetId) {
       this.modelService.dropTargetId = this.dropTargetId;
@@ -177,7 +177,7 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     this.mouseoverService = new FcMouseOverService(applyFunction);
 
     this.rectangleSelectService = new FcRectangleSelectService(this.modelService,
-      element[0].querySelector('#select-rectangle'), applyFunction);
+      element.querySelector('#select-rectangle'), applyFunction);
 
     this.callbacks = {
       nodeDragstart: this.nodeDraggingService.dragstart.bind(this.nodeDraggingService),
@@ -200,7 +200,7 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     };
     // The handler only moves the selection rectangle in the DOM, so it must not trigger
     // change detection in the whole application on every mouse move.
-    this.zone.runOutsideAngular(() => element[0].addEventListener('mousemove', this.mousemoveListener));
+    this.zone.runOutsideAngular(() => element.addEventListener('mousemove', this.mousemoveListener));
 
     this.adjustCanvasSize(this.fitModelSizeByDefault);
   }
@@ -269,7 +269,7 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
   public adjustCanvasSize(fit?: boolean) {
     let maxX = 0;
     let maxY = 0;
-    const element = $(this.elementRef.nativeElement);
+    const element = this.elementRef.nativeElement;
     const padding = this.dropTargetId ? 0 : FlowchartConstants.canvasResizeThreshold;
     this.model.nodes.forEach((node) => {
       maxX = Math.max(node.x + this.nodeWidth + padding, maxX);
@@ -287,11 +287,11 @@ export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
       width = maxX;
       height = maxY;
     } else {
-      width = Math.max(maxX, element.prop('offsetWidth'));
-      height = Math.max(maxY, element.prop('offsetHeight'));
+      width = Math.max(maxX, element.offsetWidth);
+      height = Math.max(maxY, element.offsetHeight);
     }
-    element.css('width', width + 'px');
-    element.css('height', height + 'px');
+    element.style.width = width + 'px';
+    element.style.height = height + 'px';
   }
 
   canvasClick(_event: MouseEvent) {}

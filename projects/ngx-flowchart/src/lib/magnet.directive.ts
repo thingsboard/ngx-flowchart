@@ -21,8 +21,7 @@ export class FcMagnetDirective implements OnInit {
   }
 
   ngOnInit(): void {
-    const element = $(this.elementRef.nativeElement);
-    element.addClass(FlowchartConstants.magnetClass);
+    this.elementRef.nativeElement.classList.add(FlowchartConstants.magnetClass);
   }
 
   @HostListener('dragover', ['$event'])

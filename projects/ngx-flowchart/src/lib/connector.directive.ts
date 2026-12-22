@@ -31,10 +31,10 @@ export class FcConnectorDirective implements OnInit, OnChanges {
   }
 
   ngOnInit(): void {
-    const element = $(this.elementRef.nativeElement);
-    element.addClass(FlowchartConstants.connectorClass);
+    const element = this.elementRef.nativeElement;
+    element.classList.add(FlowchartConstants.connectorClass);
     if (this.modelservice.isEditable()) {
-      element.attr('draggable', 'true');
+      element.setAttribute('draggable', 'true');
       this.updateConnectorClass();
     }
     const connectorRectInfo: FcConnectorRectInfo = {
@@ -62,12 +62,8 @@ export class FcConnectorDirective implements OnInit, OnChanges {
   }
 
   private updateConnectorClass() {
-    const element = $(this.elementRef.nativeElement);
-    if (this.connector === this.mouseOverConnector) {
-      element.addClass(FlowchartConstants.hoverClass);
-    } else {
-      element.removeClass(FlowchartConstants.hoverClass);
-    }
+    const element = this.elementRef.nativeElement;
+    element.classList.toggle(FlowchartConstants.hoverClass, this.connector === this.mouseOverConnector);
   }
 
   @HostListener('dragover', ['$event'])

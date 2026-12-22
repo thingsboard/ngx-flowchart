@@ -97,13 +97,13 @@ export class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChange
     this.userNodeCallbacks.mouseEnter = this.userNodeCallbacks.mouseEnter || (() => {});
     this.userNodeCallbacks.mouseLeave = this.userNodeCallbacks.mouseLeave || (() => {});
 
-    const element = $(this.elementRef.nativeElement);
-    element.addClass(FlowchartConstants.nodeClass);
+    const element = this.elementRef.nativeElement;
+    element.classList.add(FlowchartConstants.nodeClass);
     if (!this.node.readonly) {
-      element.attr('draggable', 'true');
+      element.setAttribute('draggable', 'true');
     }
     this.updateNodeClass();
-    this.modelservice.nodes.setHtmlElement(this.node.id, element[0]);
+    this.modelservice.nodes.setHtmlElement(this.node.id, element);
     this.nodeContentContainer.clear();
     const componentRef = this.nodeContentContainer.createComponent(
       this.nodeComponentConfig.nodeComponentType
@@ -140,11 +140,11 @@ export class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChange
   }
 
   private updateNodeClass() {
-    const element = $(this.elementRef.nativeElement);
-    this.toggleClass(element, FlowchartConstants.selectedClass, this.selected);
-    this.toggleClass(element, FlowchartConstants.editClass, this.edit);
-    this.toggleClass(element, FlowchartConstants.hoverClass, this.underMouse);
-    this.toggleClass(element, FlowchartConstants.draggingClass, this.dragging);
+    const element = this.elementRef.nativeElement;
+    element.classList.toggle(FlowchartConstants.selectedClass, !!this.selected);
+    element.classList.toggle(FlowchartConstants.editClass, !!this.edit);
+    element.classList.toggle(FlowchartConstants.hoverClass, !!this.underMouse);
+    element.classList.toggle(FlowchartConstants.draggingClass, !!this.dragging);
   }
 
   private updateNodeComponent() {
@@ -153,14 +153,6 @@ export class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChange
     this.nodeComponent.underMouse = this.underMouse;
     this.nodeComponent.mouseOverConnector = this.mouseOverConnector;
     this.nodeComponent.dragging = this.dragging;
-  }
-
-  private toggleClass(element: JQuery<HTMLElement>, clazz: string, set: boolean) {
-    if (set) {
-      element.addClass(clazz);
-    } else {
-      element.removeClass(clazz);
-    }
   }
 
   @HostListener('mousedown', ['$event'])

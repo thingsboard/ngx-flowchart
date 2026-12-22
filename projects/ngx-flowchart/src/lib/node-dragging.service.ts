@@ -57,6 +57,26 @@ export class FcNodeDraggingService {
     return this.getCoordinate(y, this.modelService.canvasHtmlElement.offsetHeight);
   }
 
+  private getCanvasOffset(): { left: number; top: number } {
+    const box = this.modelService.canvasHtmlElement.getBoundingClientRect();
+    return { left: box.left + window.scrollX, top: box.top + window.scrollY };
+  }
+
+  private createShadowElement(node: FcNode, nodeElement: HTMLElement): HTMLElement {
+    const label = document.createElement('p');
+    label.style.padding = '0 15px';
+    label.textContent = node.name;
+    const innerNode = document.createElement('div');
+    innerNode.className = 'innerNode';
+    innerNode.style.backgroundColor = (nodeElement.firstElementChild as HTMLElement).style.backgroundColor;
+    innerNode.appendChild(label);
+    const shadowElement = document.createElement('div');
+    shadowElement.style.position = 'absolute';
+    shadowElement.style.opacity = '0.7';
+    shadowElement.appendChild(innerNode);
+    return shadowElement;
+  }
+
   private compensateScrollDrift() {
     const scrollDx = this.scrollParent.scrollLeft - this.lastScrollLeft;
     const scrollDy = this.scrollParent.scrollTop - this.lastScrollTop;
@@ -96,30 +116,33 @@ export class FcNodeDraggingService {
     this.nodeDraggingScope.shadowElements.length = 0;
     this.destinationHtmlElements.length = 0;
     this.oldDisplayStyles.length = 0;
-    const elements: Array<JQuery<HTMLElement>> = [];
+    const elements: Array<HTMLElement> = [];
     const nodes: Array<FcNode> = [];
     if (this.modelService.nodes.isSelected(node)) {
       const selectedNodes = this.modelService.nodes.getSelectedNodes();
       for (const selectedNode of selectedNodes) {
-        const element = $(this.modelService.nodes.getHtmlElement(selectedNode.id));
-        elements.push(element);
-        nodes.push(selectedNode);
+        const element = this.modelService.nodes.getHtmlElement(selectedNode.id);
+        if (element) {
+          elements.push(element);
+          nodes.push(selectedNode);
+        }
       }
     } else {
-      elements.push($(event.target as HTMLElement));
+      elements.push(event.target as HTMLElement);
       nodes.push(node);
     }
     const offsetsX: number[] = [];
     const offsetsY: number[] = [];
     for (const element of elements) {
-      offsetsX.push(parseInt(element.css('left'), 10) - event.clientX);
-      offsetsY.push(parseInt(element.css('top'), 10) - event.clientY);
+      const style = getComputedStyle(element);
+      offsetsX.push(parseInt(style.left, 10) - event.clientX);
+      offsetsY.push(parseInt(style.top, 10) - event.clientY);
     }
     const originalEvent: Event | any = (event as any).originalEvent || event;
     if (this.modelService.isDropSource()) {
       this.removeDropElement();
-      nodeDropScope.dropElement = elements[0][0].cloneNode(true) as NodeDropElement;
-      const offset = $(this.modelService.canvasHtmlElement).offset();
+      nodeDropScope.dropElement = elements[0].cloneNode(true) as NodeDropElement;
+      const offset = this.getCanvasOffset();
       nodeDropScope.dropElement.offsetInfo = {
         offsetX: Math.round(offsetsX[0] + offset.left),
         offsetY: Math.round(offsetsY[0] + offset.top)
@@ -155,7 +178,7 @@ export class FcNodeDraggingService {
     this.lastScrollTop = this.scrollParent.scrollTop;
     this.nodeDraggingScope.draggedNodes = nodes;
     for (let i = 0; i < elements.length; i++) {
-      this.draggedElements.push(elements[i][0]);
+      this.draggedElements.push(elements[i]);
       this.dragOffsets.push(
         {
           x: offsetsX[i],
@@ -168,15 +191,11 @@ export class FcNodeDraggingService {
       for (let i = 0; i < this.draggedElements.length; i++) {
         const dragOffset = this.dragOffsets[i];
         const draggedNode = this.nodeDraggingScope.draggedNodes[i];
-        const shadowElement = $(`<div style="position: absolute; opacity: 0.7; ` +
-                                `top: ${this.getYCoordinate(dragOffset.y + event.clientY)}px; ` +
-                                `left: ${this.getXCoordinate(dragOffset.x + event.clientX)}px; ">` +
-                                `<div class="innerNode"><p style="padding: 0 15px;"></p> </div></div>`);
-        shadowElement.find('p').text(draggedNode.name);
-        const targetInnerNode = $(this.draggedElements[i]).children()[0];
-        shadowElement.children()[0].style.backgroundColor = targetInnerNode.style.backgroundColor;
+        const shadowElement = this.createShadowElement(draggedNode, this.draggedElements[i]);
+        shadowElement.style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
+        shadowElement.style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
         this.nodeDraggingScope.shadowElements.push(shadowElement);
-        this.modelService.canvasHtmlElement.appendChild(this.nodeDraggingScope.shadowElements[i][0]);
+        this.modelService.canvasHtmlElement.appendChild(shadowElement);
       }
     }
     originalEvent.dataTransfer.setData('text', 'Just to support firefox');
@@ -234,7 +253,7 @@ export class FcNodeDraggingService {
         if (this.modelService.canvasHtmlElement.id &&
           this.modelService.canvasHtmlElement.id === dropNodeInfo.dropTargetId) {
           dropNode = dropNodeInfo.node;
-          const offset = $(this.modelService.canvasHtmlElement).offset();
+          const offset = this.getCanvasOffset();
           const x = event.clientX - offset.left;
           const y = event.clientY - offset.top;
           dropNode.x = Math.round(this.getXCoordinate(dropNodeInfo.offsetX + x));
@@ -313,8 +332,8 @@ export class FcNodeDraggingService {
         for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
           const draggedNode = this.nodeDraggingScope.draggedNodes[i];
           const dragOffset = this.dragOffsets[i];
-          this.nodeDraggingScope.shadowElements[i].css('left', this.getXCoordinate(dragOffset.x + event.clientX) + 'px');
-          this.nodeDraggingScope.shadowElements[i].css('top', this.getYCoordinate(dragOffset.y + event.clientY) + 'px');
+          this.nodeDraggingScope.shadowElements[i].style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
+          this.nodeDraggingScope.shadowElements[i].style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
           this.resizeCanvas(draggedNode, this.draggedElements[i]);
         }
         event.preventDefault();
@@ -332,9 +351,9 @@ export class FcNodeDraggingService {
         for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
           const draggedNode = this.nodeDraggingScope.draggedNodes[i];
           const shadowElement = this.nodeDraggingScope.shadowElements[i];
-          draggedNode.x = parseInt(shadowElement.css('left').replace('px', ''), 10);
-          draggedNode.y = parseInt(shadowElement.css('top').replace('px', ''), 10);
-          this.modelService.canvasHtmlElement.removeChild(shadowElement[0]);
+          draggedNode.x = parseInt(shadowElement.style.left, 10);
+          draggedNode.y = parseInt(shadowElement.style.top, 10);
+          this.modelService.canvasHtmlElement.removeChild(shadowElement);
         }
         this.nodeDraggingScope.shadowElements.length = 0;
         this.modelService.notifyModelChanged();
@@ -352,7 +371,7 @@ export class FcNodeDraggingService {
 
 export interface NodeDraggingScope {
   draggedNodes: Array<FcNode>;
-  shadowElements: Array<JQuery<HTMLElement>>;
+  shadowElements: Array<HTMLElement>;
   shadowDragStarted: boolean;
   dropElement: HTMLElement;
 }

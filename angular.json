@@ -36,9 +36,6 @@
             "styles": [
               "src/styles.scss"
             ],
-            "scripts": [
-              "node_modules/jquery/dist/jquery.min.js"
-            ],
             "browser": "src/main.ts",
             "sourceMap": true
           },

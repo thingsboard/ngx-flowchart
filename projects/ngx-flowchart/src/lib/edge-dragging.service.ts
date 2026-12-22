@@ -102,16 +102,16 @@ export class FcEdgeDraggingService {
     }
     if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
       if (this.edgeDragging.gElement === undefined) {
-        this.edgeDragging.gElement = $(canvas.querySelectorAll('.shadow-svg-class'));
-        this.edgeDragging.pathElement = this.edgeDragging.gElement.find('path');
-        this.edgeDragging.circleElement = this.edgeDragging.gElement.find('circle');
+        this.edgeDragging.gElement = canvas.querySelector('.shadow-svg-class');
+        this.edgeDragging.pathElement = this.edgeDragging.gElement.querySelector('path');
+        this.edgeDragging.circleElement = this.edgeDragging.gElement.querySelector('circle');
       }
 
-      this.edgeDragging.gElement.css('display', 'block');
-      this.edgeDragging.pathElement.attr('d',
+      this.edgeDragging.gElement.style.display = 'block';
+      this.edgeDragging.pathElement.setAttribute('d',
         this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-      this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-      this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+      this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
+      this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
     }
     event.stopPropagation();
   }
@@ -134,10 +134,10 @@ export class FcEdgeDraggingService {
           y: event.clientY + this.dragOffset.y
         };
 
-        this.edgeDragging.pathElement.attr('d',
+        this.edgeDragging.pathElement.setAttribute('d',
           this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-        this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-        this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+        this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
+        this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
 
       } else if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
         return this.applyFunction(() => {
@@ -202,10 +202,10 @@ export class FcEdgeDraggingService {
           this.edgeDragging.magnetActive = true;
 
           this.edgeDragging.dragPoint2 = this.modelService.connectors.getCenteredCoord(connector.id);
-          this.edgeDragging.pathElement.attr('d',
+          this.edgeDragging.pathElement.setAttribute('d',
             this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-          this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-          this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+          this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
+          this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
 
           event.preventDefault();
           event.stopPropagation();
@@ -231,7 +231,7 @@ export class FcEdgeDraggingService {
       event.stopPropagation();
 
       if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
-        this.edgeDragging.gElement.css('display', 'none');
+        this.edgeDragging.gElement.style.display = 'none';
       }
       if (this.edgeDragging.prevEdge) {
         const edge = this.edgeDragging.prevEdge;
@@ -277,7 +277,7 @@ export interface EdgeDragging {
   dragLabel?: string;
   prevEdge?: FcEdge;
   magnetActive?: boolean;
-  gElement?: JQuery<Element>;
-  pathElement?: JQuery<Element>;
-  circleElement?: JQuery<Element>;
+  gElement?: SVGGElement;
+  pathElement?: SVGPathElement;
+  circleElement?: SVGCircleElement;
 }
