@@ -9,7 +9,6 @@
 import * as i0 from '@angular/core';
 import { EventEmitter, OnInit, AfterViewInit, OnChanges, ViewContainerRef, ElementRef, SimpleChanges, InjectionToken, Type, DoCheck, OnDestroy, IterableDiffers, ChangeDetectorRef, NgZone } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
-import * as i8 from '@angular/common';
 
 declare class FcModelValidationService {
     validateModel(model: FcModel): FcModel;
@@ -102,9 +101,10 @@ declare class FcModelService {
     nodes: NodesModel;
     edges: EdgesModel;
     notes: NotesModel;
-    constructor(modelValidation: FcModelValidationService, model: FcModel, modelChanged: EventEmitter<any>, detectChangesSubject: Subject<any>, selectedObjects: any[], dropNode: (event: Event, node: FcNode) => void, createEdge: (event: Event, edge: FcEdge) => Observable<FcEdge>, edgeAddedCallback: (edge: FcEdge) => void, nodeRemovedCallback: (node: FcNode) => void, edgeRemovedCallback: (edge: FcEdge) => void, canvasHtmlElement: HTMLElement, svgHtmlElement: SVGElement, noteRemovedCallback?: (note: FcNote) => void);
+    constructor(modelValidation: FcModelValidationService, model: FcModel, modelChanged: EventEmitter<any>, detectChangesSubject: Subject<any>, selectedObjects: any[], dropNode: (event: Event, node: FcNode) => void, createEdge: (event: Event, edge: FcEdge) => Observable<FcEdge>, edgeAddedCallback: (edge: FcEdge) => void, nodeRemovedCallback: (node: FcNode) => void, edgeRemovedCallback: (edge: FcEdge) => void, canvasHtmlElement: HTMLElement, svgHtmlElement: SVGElement, noteRemovedCallback?: (note: FcNote) => void, applyFunction?: <T>(fn: (...args: any[]) => T) => T);
     notifyModelChanged(): void;
     detectChanges(): void;
+    setModel(model: FcModel): void;
     destroy(): void;
     selectObject(object: any): void;
     deselectObject(object: any): void;
@@ -220,15 +220,18 @@ declare class FcNoteDraggingService {
     private readonly modelService;
     private readonly automaticResize;
     private readonly applyFunction;
+    private readonly renderFunction;
+    private readonly runOutsideFunction;
     private readonly scrollParent;
     private state;
     private readonly onMouseMove;
     private readonly onMouseUp;
-    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean);
+    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, renderFunction: <T>(fn: (...args: any[]) => T) => T, runOutsideFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean);
     private updateScroll;
     private resizeCanvas;
     isDraggingNote(note: FcNote): boolean;
     startMove(event: MouseEvent, note: FcNote): void;
+    private listen;
     private commitMove;
     startResize(event: MouseEvent, note: FcNote, mode: NoteDragMode): void;
     private mousemove;
@@ -466,10 +469,11 @@ declare class FcNodeDraggingService {
     private readonly automaticResize;
     private readonly dragAnimation;
     private readonly applyFunction;
+    private readonly renderFunction;
     private readonly scrollParent;
     private lastScrollLeft;
     private lastScrollTop;
-    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean, dragAnimation: string);
+    constructor(modelService: FcModelService, applyFunction: <T>(fn: (...args: any[]) => T) => T, renderFunction: <T>(fn: (...args: any[]) => T) => T, automaticResize: boolean, dragAnimation: string);
     private getCoordinate;
     private getXCoordinate;
     private getYCoordinate;
@@ -511,12 +515,13 @@ declare class FcEdgeDraggingService {
     private readonly modelValidation;
     private readonly edgeDrawingService;
     private readonly modelService;
-    private readonly model;
     private readonly isValidEdgeCallback;
     private readonly applyFunction;
+    private readonly renderFunction;
     private readonly dragAnimation;
     private readonly edgeStyle;
-    constructor(modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, modelService: FcModelService, model: FcModel, isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean, applyFunction: <T>(fn: (...args: any[]) => T) => T, dragAnimation: string, edgeStyle: string);
+    constructor(modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, modelService: FcModelService, isValidEdgeCallback: (source: FcConnector, destination: FcConnector) => boolean, applyFunction: <T>(fn: (...args: any[]) => T) => T, renderFunction: <T>(fn: (...args: any[]) => T) => T, dragAnimation: string, edgeStyle: string);
+    private get model();
     dragstart(event: Event | any, connector: FcConnector): void;
     dragover(event: Event | any): void;
     dragoverConnector(event: Event | any, connector: FcConnector): boolean;
@@ -572,7 +577,7 @@ declare class FcRectangleSelectService {
     private selectObjects;
 }
 
-declare class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
+declare class NgxFlowchartComponent implements OnInit, OnChanges, DoCheck, OnDestroy {
     private elementRef;
     private differs;
     private modelValidation;
@@ -634,14 +639,15 @@ declare class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
     private readonly detectChangesSubject;
     private readonly detectChangesSubscription;
     private readonly mousemoveListener;
+    private readonly dragoverListener;
     constructor(elementRef: ElementRef<HTMLElement>, differs: IterableDiffers, modelValidation: FcModelValidationService, edgeDrawingService: FcEdgeDrawingService, cd: ChangeDetectorRef, zone: NgZone);
     ngOnInit(): void;
+    ngOnChanges(changes: SimpleChanges): void;
     ngOnDestroy(): void;
     ngDoCheck(): void;
     getEdgeDAttribute(edge: FcEdge): string;
     getEdgeLabelPosition(edge: FcEdge): FcCoords;
     adjustCanvasSize(fit?: boolean): void;
-    canvasClick(_event: MouseEvent): void;
     edgeMouseDown(event: MouseEvent, _edge: FcEdge): void;
     edgeClick(event: MouseEvent, edge: FcEdge): void;
     edgeRemove(event: Event, edge: FcEdge): void;
@@ -686,7 +692,6 @@ declare class FcConnectorDirective implements OnInit, OnChanges {
     ngOnInit(): void;
     ngOnChanges(changes: SimpleChanges): void;
     private updateConnectorClass;
-    dragover(_event: Event | any): void;
     drop(event: Event | any): boolean;
     dragend(event: Event | any): void;
     dragstart(event: Event | any): void;
@@ -712,7 +717,7 @@ declare class DefaultFcNoteComponent extends FcNoteComponent {
 
 declare class NgxFlowchartModule {
     static ɵfac: i0.ɵɵFactoryDeclaration<NgxFlowchartModule, never>;
-    static ɵmod: i0.ɵɵNgModuleDeclaration<NgxFlowchartModule, [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof FcNodeContainerComponent, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent], [typeof i8.CommonModule], [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent]>;
+    static ɵmod: i0.ɵɵNgModuleDeclaration<NgxFlowchartModule, [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof FcNodeContainerComponent, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent], never, [typeof NgxFlowchartComponent, typeof FcMagnetDirective, typeof FcConnectorDirective, typeof DefaultFcNodeComponent, typeof FcNoteContainerComponent, typeof DefaultFcNoteComponent]>;
     static ɵinj: i0.ɵɵInjectorDeclaration<NgxFlowchartModule>;
 }
 

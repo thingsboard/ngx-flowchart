@@ -33,7 +33,7 @@ install different software. Reference a release branch by git ref instead:
 ```json
 {
   "dependencies": {
-    "ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart.git#release/4.1.2"
+    "ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart.git#release/4.2.0"
   }
 }
 ```
