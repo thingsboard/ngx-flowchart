@@ -4,6 +4,7 @@
 ///
 import { Injectable } from '@angular/core';
 import { FcConnector, FcEdge, FcModel, FcNode, fcTopSort, ModelvalidationError } from './ngx-flowchart.models';
+import { indexNodesByConnector } from './connector-index';
 
 @Injectable()
 export class FcModelValidationService {
@@ -15,21 +16,21 @@ export class FcModelValidationService {
   }
 
   public validateNodes(nodes: Array<FcNode>): Array<FcNode> {
-    const ids: string[] = [];
+    const ids = new Set<string>();
     nodes.forEach((node) => {
       this.validateNode(node);
-      if (ids.indexOf(node.id) !== -1) {
+      if (ids.has(node.id)) {
         throw new ModelvalidationError('Id not unique.');
       }
-      ids.push(node.id);
+      ids.add(node.id);
     });
-    const connectorIds: string[] = [];
+    const connectorIds = new Set<string>();
     nodes.forEach((node) => {
       node.connectors.forEach((connector) => {
-        if (connectorIds.indexOf(connector.id) !== -1) {
+        if (connectorIds.has(connector.id)) {
           throw new ModelvalidationError('Id not unique.');
         }
-        connectorIds.push(connector.id);
+        connectorIds.add(connector.id);
       });
     });
     return nodes;
@@ -58,18 +59,19 @@ export class FcModelValidationService {
   }
 
   private _validateEdges(edges: Array<FcEdge>, nodes: Array<FcNode>): Array<FcEdge> {
+    const nodesByConnector = indexNodesByConnector(nodes);
     edges.forEach((edge) => {
-      this._validateEdge(edge, nodes);
+      this._validateEdge(edge, nodesByConnector);
     });
-    edges.forEach((edge1, index1) => {
-      edges.forEach((edge2, index2) => {
-        if (index1 !== index2) {
-          if ((edge1.source === edge2.source && edge1.destination === edge2.destination) ||
-            (edge1.source === edge2.destination && edge1.destination === edge2.source)) {
-            throw new ModelvalidationError('Duplicated edge.');
-          }
-        }
-      });
+    const connected = new Map<string, Set<string>>();
+    edges.forEach(({source, destination}) => {
+      if (connected.get(source)?.has(destination) || connected.get(destination)?.has(source)) {
+        throw new ModelvalidationError('Duplicated edge.');
+      }
+      if (!connected.has(source)) {
+        connected.set(source, new Set());
+      }
+      connected.get(source).add(destination);
     });
     if (fcTopSort({nodes, edges}) === null) {
       throw new ModelvalidationError('Graph has a circle.');
@@ -82,7 +84,7 @@ export class FcModelValidationService {
     return this._validateEdges(edges, nodes);
   }
 
-  private _validateEdge(edge: FcEdge, nodes: Array<FcNode>): FcEdge {
+  private _validateEdge(edge: FcEdge, nodesByConnector: Map<string, FcNode>): FcEdge {
     if (edge.source === undefined) {
       throw new ModelvalidationError('Source not valid.');
     }
@@ -92,11 +94,11 @@ export class FcModelValidationService {
     if (edge.source === edge.destination) {
       throw new ModelvalidationError('Edge with same source and destination connectors.');
     }
-    const sourceNode = nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.source))[0];
+    const sourceNode = nodesByConnector.get(edge.source);
     if (sourceNode === undefined) {
       throw new ModelvalidationError('Source not valid.');
     }
-    const destinationNode = nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.destination))[0];
+    const destinationNode = nodesByConnector.get(edge.destination);
     if (destinationNode === undefined) {
       throw new ModelvalidationError('Destination not valid.');
     }
@@ -108,7 +110,7 @@ export class FcModelValidationService {
 
   public validateEdge(edge: FcEdge, nodes: Array<FcNode>): FcEdge {
     this.validateNodes(nodes);
-    return this._validateEdge(edge, nodes);
+    return this._validateEdge(edge, indexNodesByConnector(nodes));
   }
 
   public validateConnector(connector: FcConnector): FcConnector {

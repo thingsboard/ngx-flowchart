@@ -90,6 +90,19 @@ describe('FcModelService', () => {
     expect(service.getNodeAtPoint(900, 900)).toBeNull();
   });
 
+  it('merges change detection requests into one', () => {
+    const detected = vi.fn();
+    changes.subscribe(detected);
+    for (let i = 0; i < 100; i++) {
+      service.detectChanges();
+    }
+    vi.runAllTimers();
+    expect(detected).toHaveBeenCalledTimes(1);
+    service.detectChanges();
+    vi.runAllTimers();
+    expect(detected).toHaveBeenCalledTimes(2);
+  });
+
   describe('rectangle selection', () => {
     let element: HTMLElement;
     let rectangle: FcRectangleSelectService;

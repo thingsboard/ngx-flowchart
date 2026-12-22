@@ -6,6 +6,7 @@ import { Observable } from 'rxjs';
 import { InjectionToken, Type } from '@angular/core';
 import { FcNodeComponent } from './node.component';
 import { FcNoteComponent } from './note.component';
+import { indexNodesByConnector } from './connector-index';
 
 export const FC_NODE_COMPONENT_CONFIG = new InjectionToken<FcNodeComponentConfig>('fc-node.component.config');
 
@@ -192,9 +193,10 @@ export const fcTopSort = (graph: FcModel): Array<string> | null => {
   graph.nodes.forEach((node) => {
     adjacentList[node.id] = {incoming: 0, outgoing: []};
   });
+  const nodesByConnector = indexNodesByConnector(graph.nodes);
   graph.edges.forEach((edge) => {
-    const sourceNode = graph.nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.source))[0];
-    const destinationNode = graph.nodes.filter((node) => node.connectors.some((connector) => connector.id === edge.destination))[0];
+    const sourceNode = nodesByConnector.get(edge.source);
+    const destinationNode = nodesByConnector.get(edge.destination);
     adjacentList[sourceNode.id].outgoing.push(destinationNode.id);
     adjacentList[destinationNode.id].incoming++;
   });

@@ -85,6 +85,7 @@
     </div>
   }
   @for (edge of model.edges; track edge) {
+    @let labelPosition = getEdgeLabelPosition(edge);
     <div
       (mousedown)="edgeMouseDown($event, edge)"
       (click)="edgeClick($event, edge)"
@@ -97,10 +98,8 @@
                         edge === mouseoverService.mouseoverscope.edge && flowchartConstants.hoverClass + ' ' + flowchartConstants.edgeLabelClass ||
                         edge.active && flowchartConstants.activeClass + ' ' + flowchartConstants.edgeLabelClass ||
                         flowchartConstants.edgeLabelClass)"
-      [style]="{
-        top: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).y)+'px',
-        left: (edgeDrawingService.getEdgeCenter(modelService.edges.sourceCoord(edge), modelService.edges.destCoord(edge)).x)+'px'
-      }">
+      [style.top.px]="labelPosition.y"
+      [style.left.px]="labelPosition.x">
       <div class="fc-edge-label-text">
         @if (modelService.isEditable()) {
           <div class="fc-noselect fc-nodeedit" (click)="edgeEdit($event, edge)">

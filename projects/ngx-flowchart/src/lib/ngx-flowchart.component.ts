@@ -16,11 +16,13 @@ import {
   IterableDiffer,
   IterableDiffers,
   NgZone,
+  OnDestroy,
   OnInit,
   Output
 } from '@angular/core';
 import {
   FcCallbacks,
+  FcCoords,
   FcEdge,
   FcModel,
   FcNode,
@@ -48,7 +50,7 @@ import { debounceTime } from 'rxjs/operators';
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false
 })
-export class NgxFlowchartComponent implements OnInit, DoCheck {
+export class NgxFlowchartComponent implements OnInit, DoCheck, OnDestroy {
 
   @HostBinding('attr.class')
   get canvasClass(): string {
@@ -112,6 +114,8 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
   private notesDiffer: IterableDiffer<FcNote> = this.differs.find([]).create<FcNote>((_index, item) => item);
 
   private readonly detectChangesSubject = new Subject<any>();
+
+  private readonly mousemoveListener = (event: MouseEvent) => this.mousemove(event);
 
   constructor(private elementRef: ElementRef<HTMLElement>,
               private differs: IterableDiffers,
@@ -192,7 +196,15 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
         event.preventDefault();
       }
     };
+    // The handler only moves the selection rectangle in the DOM, so it must not trigger
+    // change detection in the whole application on every mouse move.
+    this.zone.runOutsideAngular(() => element[0].addEventListener('mousemove', this.mousemoveListener));
+
     this.adjustCanvasSize(this.fitModelSizeByDefault);
+  }
+
+  ngOnDestroy() {
+    this.elementRef.nativeElement.removeEventListener('mousemove', this.mousemoveListener);
   }
 
   ngDoCheck(): void {
@@ -239,6 +251,11 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
   getEdgeDAttribute(edge: FcEdge): string {
     return this.edgeDrawingService.getEdgeDAttribute(this.modelService.edges.sourceCoord(edge),
       this.modelService.edges.destCoord(edge), this.edgeStyle);
+  }
+
+  getEdgeLabelPosition(edge: FcEdge): FcCoords {
+    return this.edgeDrawingService.getEdgeCenter(this.modelService.edges.sourceCoord(edge),
+      this.modelService.edges.destCoord(edge));
   }
 
   public adjustCanvasSize(fit?: boolean) {
@@ -330,12 +347,15 @@ export class NgxFlowchartComponent implements OnInit, DoCheck {
     this.nodeDraggingService.drop(event);
   }
 
+  // Marks the view dirty, so in-place changes made to the model outside the canvas show up.
+  @HostListener('mouseenter')
+  mouseenter() {}
+
   @HostListener('mousedown', ['$event'])
   mousedown(event: MouseEvent) {
     this.rectangleSelectService.mousedown(event);
   }
 
-  @HostListener('mousemove', ['$event'])
   mousemove(event: MouseEvent) {
     this.rectangleSelectService.mousemove(event);
   }

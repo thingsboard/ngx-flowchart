@@ -329,6 +329,7 @@ export class FcModelService {
 
   private readonly modelChanged: EventEmitter<any>;
   private readonly debouncer = new Subject<any>();
+  private detectChangesTimeout: ReturnType<typeof setTimeout> = null;
 
   connectors: ConnectorsModel;
   nodes: NodesModel;
@@ -380,7 +381,13 @@ export class FcModelService {
   }
 
   public detectChanges() {
-    setTimeout(() => {
+    // Every node and connector calls this while rendering, and each timer costs the
+    // host application a change detection cycle, so share a single pending one.
+    if (this.detectChangesTimeout !== null) {
+      return;
+    }
+    this.detectChangesTimeout = setTimeout(() => {
+      this.detectChangesTimeout = null;
       this.detectChangesSubject.next(null);
     }, 0);
   }
@@ -389,6 +396,7 @@ export class FcModelService {
     if (this.isEditable()) {
       if (this.selectedObjects.indexOf(object) === -1) {
         this.selectedObjects.push(object);
+        this.detectChanges();
       }
     }
   }
@@ -400,6 +408,7 @@ export class FcModelService {
         throw new Error('Tried to deselect an unselected object');
       }
       this.selectedObjects.splice(index, 1);
+      this.detectChanges();
     }
   }
 
