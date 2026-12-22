@@ -698,6 +698,24 @@ class FcNodeDraggingService {
     getYCoordinate(y) {
         return this.getCoordinate(y, this.modelService.canvasHtmlElement.offsetHeight);
     }
+    getCanvasOffset() {
+        const box = this.modelService.canvasHtmlElement.getBoundingClientRect();
+        return { left: box.left + window.scrollX, top: box.top + window.scrollY };
+    }
+    createShadowElement(node, nodeElement) {
+        const label = document.createElement('p');
+        label.style.padding = '0 15px';
+        label.textContent = node.name;
+        const innerNode = document.createElement('div');
+        innerNode.className = 'innerNode';
+        innerNode.style.backgroundColor = nodeElement.firstElementChild.style.backgroundColor;
+        innerNode.appendChild(label);
+        const shadowElement = document.createElement('div');
+        shadowElement.style.position = 'absolute';
+        shadowElement.style.opacity = '0.7';
+        shadowElement.appendChild(innerNode);
+        return shadowElement;
+    }
     compensateScrollDrift() {
         const scrollDx = this.scrollParent.scrollLeft - this.lastScrollLeft;
         const scrollDy = this.scrollParent.scrollTop - this.lastScrollTop;
@@ -739,26 +757,29 @@ class FcNodeDraggingService {
         if (this.modelService.nodes.isSelected(node)) {
             const selectedNodes = this.modelService.nodes.getSelectedNodes();
             for (const selectedNode of selectedNodes) {
-                const element = $(this.modelService.nodes.getHtmlElement(selectedNode.id));
-                elements.push(element);
-                nodes.push(selectedNode);
+                const element = this.modelService.nodes.getHtmlElement(selectedNode.id);
+                if (element) {
+                    elements.push(element);
+                    nodes.push(selectedNode);
+                }
             }
         }
         else {
-            elements.push($(event.target));
+            elements.push(event.target);
             nodes.push(node);
         }
         const offsetsX = [];
         const offsetsY = [];
         for (const element of elements) {
-            offsetsX.push(parseInt(element.css('left'), 10) - event.clientX);
-            offsetsY.push(parseInt(element.css('top'), 10) - event.clientY);
+            const style = getComputedStyle(element);
+            offsetsX.push(parseInt(style.left, 10) - event.clientX);
+            offsetsY.push(parseInt(style.top, 10) - event.clientY);
         }
         const originalEvent = event.originalEvent || event;
         if (this.modelService.isDropSource()) {
             this.removeDropElement();
-            nodeDropScope.dropElement = elements[0][0].cloneNode(true);
-            const offset = $(this.modelService.canvasHtmlElement).offset();
+            nodeDropScope.dropElement = elements[0].cloneNode(true);
+            const offset = this.getCanvasOffset();
             nodeDropScope.dropElement.offsetInfo = {
                 offsetX: Math.round(offsetsX[0] + offset.left),
                 offsetY: Math.round(offsetsY[0] + offset.top)
@@ -793,7 +814,7 @@ class FcNodeDraggingService {
         this.lastScrollTop = this.scrollParent.scrollTop;
         this.nodeDraggingScope.draggedNodes = nodes;
         for (let i = 0; i < elements.length; i++) {
-            this.draggedElements.push(elements[i][0]);
+            this.draggedElements.push(elements[i]);
             this.dragOffsets.push({
                 x: offsetsX[i],
                 y: offsetsY[i]
@@ -803,15 +824,11 @@ class FcNodeDraggingService {
             for (let i = 0; i < this.draggedElements.length; i++) {
                 const dragOffset = this.dragOffsets[i];
                 const draggedNode = this.nodeDraggingScope.draggedNodes[i];
-                const shadowElement = $(`<div style="position: absolute; opacity: 0.7; ` +
-                    `top: ${this.getYCoordinate(dragOffset.y + event.clientY)}px; ` +
-                    `left: ${this.getXCoordinate(dragOffset.x + event.clientX)}px; ">` +
-                    `<div class="innerNode"><p style="padding: 0 15px;"></p> </div></div>`);
-                shadowElement.find('p').text(draggedNode.name);
-                const targetInnerNode = $(this.draggedElements[i]).children()[0];
-                shadowElement.children()[0].style.backgroundColor = targetInnerNode.style.backgroundColor;
+                const shadowElement = this.createShadowElement(draggedNode, this.draggedElements[i]);
+                shadowElement.style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
+                shadowElement.style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
                 this.nodeDraggingScope.shadowElements.push(shadowElement);
-                this.modelService.canvasHtmlElement.appendChild(this.nodeDraggingScope.shadowElements[i][0]);
+                this.modelService.canvasHtmlElement.appendChild(shadowElement);
             }
         }
         originalEvent.dataTransfer.setData('text', 'Just to support firefox');
@@ -868,7 +885,7 @@ class FcNodeDraggingService {
                 if (this.modelService.canvasHtmlElement.id &&
                     this.modelService.canvasHtmlElement.id === dropNodeInfo.dropTargetId) {
                     dropNode = dropNodeInfo.node;
-                    const offset = $(this.modelService.canvasHtmlElement).offset();
+                    const offset = this.getCanvasOffset();
                     const x = event.clientX - offset.left;
                     const y = event.clientY - offset.top;
                     dropNode.x = Math.round(this.getXCoordinate(dropNodeInfo.offsetX + x));
@@ -948,8 +965,8 @@ class FcNodeDraggingService {
                 for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
                     const draggedNode = this.nodeDraggingScope.draggedNodes[i];
                     const dragOffset = this.dragOffsets[i];
-                    this.nodeDraggingScope.shadowElements[i].css('left', this.getXCoordinate(dragOffset.x + event.clientX) + 'px');
-                    this.nodeDraggingScope.shadowElements[i].css('top', this.getYCoordinate(dragOffset.y + event.clientY) + 'px');
+                    this.nodeDraggingScope.shadowElements[i].style.left = this.getXCoordinate(dragOffset.x + event.clientX) + 'px';
+                    this.nodeDraggingScope.shadowElements[i].style.top = this.getYCoordinate(dragOffset.y + event.clientY) + 'px';
                     this.resizeCanvas(draggedNode, this.draggedElements[i]);
                 }
                 event.preventDefault();
@@ -966,9 +983,9 @@ class FcNodeDraggingService {
                 for (let i = 0; i < this.nodeDraggingScope.draggedNodes.length; i++) {
                     const draggedNode = this.nodeDraggingScope.draggedNodes[i];
                     const shadowElement = this.nodeDraggingScope.shadowElements[i];
-                    draggedNode.x = parseInt(shadowElement.css('left').replace('px', ''), 10);
-                    draggedNode.y = parseInt(shadowElement.css('top').replace('px', ''), 10);
-                    this.modelService.canvasHtmlElement.removeChild(shadowElement[0]);
+                    draggedNode.x = parseInt(shadowElement.style.left, 10);
+                    draggedNode.y = parseInt(shadowElement.style.top, 10);
+                    this.modelService.canvasHtmlElement.removeChild(shadowElement);
                 }
                 this.nodeDraggingScope.shadowElements.length = 0;
                 this.modelService.notifyModelChanged();
@@ -1333,14 +1350,14 @@ class FcEdgeDraggingService {
         }
         if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
             if (this.edgeDragging.gElement === undefined) {
-                this.edgeDragging.gElement = $(canvas.querySelectorAll('.shadow-svg-class'));
-                this.edgeDragging.pathElement = this.edgeDragging.gElement.find('path');
-                this.edgeDragging.circleElement = this.edgeDragging.gElement.find('circle');
+                this.edgeDragging.gElement = canvas.querySelector('.shadow-svg-class');
+                this.edgeDragging.pathElement = this.edgeDragging.gElement.querySelector('path');
+                this.edgeDragging.circleElement = this.edgeDragging.gElement.querySelector('circle');
             }
-            this.edgeDragging.gElement.css('display', 'block');
-            this.edgeDragging.pathElement.attr('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-            this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-            this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+            this.edgeDragging.gElement.style.display = 'block';
+            this.edgeDragging.pathElement.setAttribute('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
+            this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
+            this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
         }
         event.stopPropagation();
     }
@@ -1359,9 +1376,9 @@ class FcEdgeDraggingService {
                     x: event.clientX + this.dragOffset.x,
                     y: event.clientY + this.dragOffset.y
                 };
-                this.edgeDragging.pathElement.attr('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-                this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-                this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+                this.edgeDragging.pathElement.setAttribute('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
+                this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
+                this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
             }
             else if (this.dragAnimation === FlowchartConstants.dragAnimationRepaint) {
                 return this.applyFunction(() => {
@@ -1424,9 +1441,9 @@ class FcEdgeDraggingService {
                 if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
                     this.edgeDragging.magnetActive = true;
                     this.edgeDragging.dragPoint2 = this.modelService.connectors.getCenteredCoord(connector.id);
-                    this.edgeDragging.pathElement.attr('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
-                    this.edgeDragging.circleElement.attr('cx', this.edgeDragging.dragPoint2.x);
-                    this.edgeDragging.circleElement.attr('cy', this.edgeDragging.dragPoint2.y);
+                    this.edgeDragging.pathElement.setAttribute('d', this.edgeDrawingService.getEdgeDAttribute(this.edgeDragging.dragPoint1, this.edgeDragging.dragPoint2, this.edgeStyle));
+                    this.edgeDragging.circleElement.setAttribute('cx', `${this.edgeDragging.dragPoint2.x}`);
+                    this.edgeDragging.circleElement.setAttribute('cy', `${this.edgeDragging.dragPoint2.y}`);
                     event.preventDefault();
                     event.stopPropagation();
                     return false;
@@ -1450,7 +1467,7 @@ class FcEdgeDraggingService {
             this.edgeDragging.dragLabel = null;
             event.stopPropagation();
             if (this.dragAnimation === FlowchartConstants.dragAnimationShadow) {
-                this.edgeDragging.gElement.css('display', 'none');
+                this.edgeDragging.gElement.style.display = 'none';
             }
             if (this.edgeDragging.prevEdge) {
                 const edge = this.edgeDragging.prevEdge;
@@ -1536,17 +1553,16 @@ class FcRectangleSelectService {
         this.onDocumentMouseUp = (e) => this.mouseup(e);
         this.modelService = modelService;
         this.selectElement = selectElement;
-        this.$canvasElement = $(this.modelService.canvasHtmlElement);
-        this.$scrollParent = $(scrollparent(this.modelService.canvasHtmlElement));
+        this.scrollParent = scrollparent(this.modelService.canvasHtmlElement);
         this.applyFunction = applyFunction;
     }
     mousedown(e) {
         if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
             && this.selectElement.hidden) {
             this.selectElement.hidden = false;
-            const offset = this.$canvasElement.offset();
-            this.selectRect.x1 = Math.round(e.pageX - offset.left);
-            this.selectRect.y1 = Math.round(e.pageY - offset.top);
+            const canvasBox = this.modelService.canvasHtmlElement.getBoundingClientRect();
+            this.selectRect.x1 = Math.round(e.clientX - canvasBox.left);
+            this.selectRect.y1 = Math.round(e.clientY - canvasBox.top);
             this.selectRect.x2 = this.selectRect.x1;
             this.selectRect.y2 = this.selectRect.y1;
             this.updateSelectRect();
@@ -1557,38 +1573,34 @@ class FcRectangleSelectService {
     mousemove(e) {
         if (this.modelService.isEditable() && !e.ctrlKey && !e.metaKey && e.button === 0
             && !this.selectElement.hidden) {
-            const offset = this.$canvasElement.offset();
-            this.selectRect.x2 = Math.round(e.pageX - offset.left);
-            this.selectRect.y2 = Math.round(e.pageY - offset.top);
-            this.updateScroll(offset);
+            const canvasBox = this.modelService.canvasHtmlElement.getBoundingClientRect();
+            this.selectRect.x2 = Math.round(e.clientX - canvasBox.left);
+            this.selectRect.y2 = Math.round(e.clientY - canvasBox.top);
+            this.updateScroll(canvasBox);
             this.updateSelectRect();
         }
     }
-    updateScroll(offset) {
-        const rect = this.$scrollParent[0].getBoundingClientRect();
-        const bottom = rect.bottom - offset.top;
-        const right = rect.right - offset.left;
-        const top = rect.top - offset.top;
-        const left = rect.left - offset.left;
+    updateScroll(canvasBox) {
+        const rect = this.scrollParent.getBoundingClientRect();
+        const bottom = rect.bottom - canvasBox.top;
+        const right = rect.right - canvasBox.left;
+        const top = rect.top - canvasBox.top;
+        const left = rect.left - canvasBox.left;
         if (this.selectRect.y2 - top < 25) {
             const topScroll = 25 - (this.selectRect.y2 - top);
-            const scroll = this.$scrollParent.scrollTop();
-            this.$scrollParent.scrollTop(scroll - topScroll);
+            this.scrollParent.scrollTop -= topScroll;
         }
         else if (bottom - this.selectRect.y2 < 40) {
             const bottomScroll = 40 - (bottom - this.selectRect.y2);
-            const scroll = this.$scrollParent.scrollTop();
-            this.$scrollParent.scrollTop(scroll + bottomScroll);
+            this.scrollParent.scrollTop += bottomScroll;
         }
         if (this.selectRect.x2 - left < 25) {
             const leftScroll = 25 - (this.selectRect.x2 - left);
-            const scroll = this.$scrollParent.scrollLeft();
-            this.$scrollParent.scrollLeft(scroll - leftScroll);
+            this.scrollParent.scrollLeft -= leftScroll;
         }
         else if (right - this.selectRect.x2 < 40) {
             const rightScroll = 40 - (right - this.selectRect.x2);
-            const scroll = this.$scrollParent.scrollLeft();
-            this.$scrollParent.scrollLeft(scroll + rightScroll);
+            this.scrollParent.scrollLeft += rightScroll;
         }
     }
     mouseup(e) {
@@ -1809,13 +1821,13 @@ class FcNodeContainerComponent {
         this.userNodeCallbacks.mouseDown = this.userNodeCallbacks.mouseDown || (() => { });
         this.userNodeCallbacks.mouseEnter = this.userNodeCallbacks.mouseEnter || (() => { });
         this.userNodeCallbacks.mouseLeave = this.userNodeCallbacks.mouseLeave || (() => { });
-        const element = $(this.elementRef.nativeElement);
-        element.addClass(FlowchartConstants.nodeClass);
+        const element = this.elementRef.nativeElement;
+        element.classList.add(FlowchartConstants.nodeClass);
         if (!this.node.readonly) {
-            element.attr('draggable', 'true');
+            element.setAttribute('draggable', 'true');
         }
         this.updateNodeClass();
-        this.modelservice.nodes.setHtmlElement(this.node.id, element[0]);
+        this.modelservice.nodes.setHtmlElement(this.node.id, element);
         this.nodeContentContainer.clear();
         const componentRef = this.nodeContentContainer.createComponent(this.nodeComponentConfig.nodeComponentType);
         this.nodeComponent = componentRef.instance;
@@ -1847,11 +1859,11 @@ class FcNodeContainerComponent {
         }
     }
     updateNodeClass() {
-        const element = $(this.elementRef.nativeElement);
-        this.toggleClass(element, FlowchartConstants.selectedClass, this.selected);
-        this.toggleClass(element, FlowchartConstants.editClass, this.edit);
-        this.toggleClass(element, FlowchartConstants.hoverClass, this.underMouse);
-        this.toggleClass(element, FlowchartConstants.draggingClass, this.dragging);
+        const element = this.elementRef.nativeElement;
+        element.classList.toggle(FlowchartConstants.selectedClass, !!this.selected);
+        element.classList.toggle(FlowchartConstants.editClass, !!this.edit);
+        element.classList.toggle(FlowchartConstants.hoverClass, !!this.underMouse);
+        element.classList.toggle(FlowchartConstants.draggingClass, !!this.dragging);
     }
     updateNodeComponent() {
         this.nodeComponent.selected = this.selected;
@@ -1859,14 +1871,6 @@ class FcNodeContainerComponent {
         this.nodeComponent.underMouse = this.underMouse;
         this.nodeComponent.mouseOverConnector = this.mouseOverConnector;
         this.nodeComponent.dragging = this.dragging;
-    }
-    toggleClass(element, clazz, set) {
-        if (set) {
-            element.addClass(clazz);
-        }
-        else {
-            element.removeClass(clazz);
-        }
     }
     mousedown(event) {
         event.stopPropagation();
@@ -2219,8 +2223,8 @@ class NgxFlowchartComponent {
         }
         this.userNodeCallbacks = this.userCallbacks.nodeCallbacks;
         this.userNoteCallbacks = this.userCallbacks.noteCallbacks || {};
-        const element = $(this.elementRef.nativeElement);
-        this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged, this.detectChangesSubject, this.selectedObjects, this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved, this.userCallbacks.edgeRemoved, element[0], element[0].querySelector('svg'), this.userCallbacks.noteRemoved);
+        const element = this.elementRef.nativeElement;
+        this.modelService = new FcModelService(this.modelValidation, this.model, this.modelChanged, this.detectChangesSubject, this.selectedObjects, this.userCallbacks.dropNode, this.userCallbacks.createEdge, this.userCallbacks.edgeAdded, this.userCallbacks.nodeRemoved, this.userCallbacks.edgeRemoved, element, element.querySelector('svg'), this.userCallbacks.noteRemoved);
         if (this.dropTargetId) {
             this.modelService.dropTargetId = this.dropTargetId;
         }
@@ -2229,7 +2233,7 @@ class NgxFlowchartComponent {
         this.noteDraggingService = new FcNoteDraggingService(this.modelService, applyFunction, this.automaticResize);
         this.edgeDraggingService = new FcEdgeDraggingService(this.modelValidation, this.edgeDrawingService, this.modelService, this.model, this.userCallbacks.isValidEdge || null, applyFunction, this.dragAnimation, this.edgeStyle);
         this.mouseoverService = new FcMouseOverService(applyFunction);
-        this.rectangleSelectService = new FcRectangleSelectService(this.modelService, element[0].querySelector('#select-rectangle'), applyFunction);
+        this.rectangleSelectService = new FcRectangleSelectService(this.modelService, element.querySelector('#select-rectangle'), applyFunction);
         this.callbacks = {
             nodeDragstart: this.nodeDraggingService.dragstart.bind(this.nodeDraggingService),
             nodeDragend: this.nodeDraggingService.dragend.bind(this.nodeDraggingService),
@@ -2251,7 +2255,7 @@ class NgxFlowchartComponent {
         };
         // The handler only moves the selection rectangle in the DOM, so it must not trigger
         // change detection in the whole application on every mouse move.
-        this.zone.runOutsideAngular(() => element[0].addEventListener('mousemove', this.mousemoveListener));
+        this.zone.runOutsideAngular(() => element.addEventListener('mousemove', this.mousemoveListener));
         this.adjustCanvasSize(this.fitModelSizeByDefault);
     }
     ngOnDestroy() {
@@ -2312,7 +2316,7 @@ class NgxFlowchartComponent {
     adjustCanvasSize(fit) {
         let maxX = 0;
         let maxY = 0;
-        const element = $(this.elementRef.nativeElement);
+        const element = this.elementRef.nativeElement;
         const padding = this.dropTargetId ? 0 : FlowchartConstants.canvasResizeThreshold;
         this.model.nodes.forEach((node) => {
             maxX = Math.max(node.x + this.nodeWidth + padding, maxX);
@@ -2331,11 +2335,11 @@ class NgxFlowchartComponent {
             height = maxY;
         }
         else {
-            width = Math.max(maxX, element.prop('offsetWidth'));
-            height = Math.max(maxY, element.prop('offsetHeight'));
+            width = Math.max(maxX, element.offsetWidth);
+            height = Math.max(maxY, element.offsetHeight);
         }
-        element.css('width', width + 'px');
-        element.css('height', height + 'px');
+        element.style.width = width + 'px';
+        element.style.height = height + 'px';
     }
     canvasClick(_event) { }
     edgeMouseDown(event, _edge) {
@@ -2454,8 +2458,7 @@ class FcMagnetDirective {
         this.elementRef = elementRef;
     }
     ngOnInit() {
-        const element = $(this.elementRef.nativeElement);
-        element.addClass(FlowchartConstants.magnetClass);
+        this.elementRef.nativeElement.classList.add(FlowchartConstants.magnetClass);
     }
     dragover(event) {
         return this.callbacks.edgeDragoverMagnet(event, this.connector);
@@ -2505,10 +2508,10 @@ class FcConnectorDirective {
         this.elementRef = elementRef;
     }
     ngOnInit() {
-        const element = $(this.elementRef.nativeElement);
-        element.addClass(FlowchartConstants.connectorClass);
+        const element = this.elementRef.nativeElement;
+        element.classList.add(FlowchartConstants.connectorClass);
         if (this.modelservice.isEditable()) {
-            element.attr('draggable', 'true');
+            element.setAttribute('draggable', 'true');
             this.updateConnectorClass();
         }
         const connectorRectInfo = {
@@ -2534,13 +2537,8 @@ class FcConnectorDirective {
         }
     }
     updateConnectorClass() {
-        const element = $(this.elementRef.nativeElement);
-        if (this.connector === this.mouseOverConnector) {
-            element.addClass(FlowchartConstants.hoverClass);
-        }
-        else {
-            element.removeClass(FlowchartConstants.hoverClass);
-        }
+        const element = this.elementRef.nativeElement;
+        element.classList.toggle(FlowchartConstants.hoverClass, this.connector === this.mouseOverConnector);
     }
     dragover(_event) {
         // Skip - conflict with magnet

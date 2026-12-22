@@ -150,7 +150,6 @@ declare class FcNodeContainerComponent implements OnInit, AfterViewInit, OnChang
     ngOnChanges(changes: SimpleChanges): void;
     private updateNodeClass;
     private updateNodeComponent;
-    private toggleClass;
     mousedown(event: MouseEvent): void;
     dragstart(event: Event | any): void;
     dragend(event: Event | any): void;
@@ -474,6 +473,8 @@ declare class FcNodeDraggingService {
     private getCoordinate;
     private getXCoordinate;
     private getYCoordinate;
+    private getCanvasOffset;
+    private createShadowElement;
     private compensateScrollDrift;
     private resizeCanvas;
     isDraggingNode(node: FcNode): boolean;
@@ -486,7 +487,7 @@ declare class FcNodeDraggingService {
 }
 interface NodeDraggingScope {
     draggedNodes: Array<FcNode>;
-    shadowElements: Array<JQuery<HTMLElement>>;
+    shadowElements: Array<HTMLElement>;
     shadowDragStarted: boolean;
     dropElement: HTMLElement;
 }
@@ -532,9 +533,9 @@ interface EdgeDragging {
     dragLabel?: string;
     prevEdge?: FcEdge;
     magnetActive?: boolean;
-    gElement?: JQuery<Element>;
-    pathElement?: JQuery<Element>;
-    circleElement?: JQuery<Element>;
+    gElement?: SVGGElement;
+    pathElement?: SVGPathElement;
+    circleElement?: SVGCircleElement;
 }
 
 declare class FcMouseOverService {
@@ -558,8 +559,7 @@ declare class FcRectangleSelectService {
     private readonly selectRect;
     private readonly modelService;
     private readonly selectElement;
-    private readonly $canvasElement;
-    private readonly $scrollParent;
+    private readonly scrollParent;
     private readonly applyFunction;
     private readonly onDocumentMouseUp;
     constructor(modelService: FcModelService, selectElement: HTMLElement, applyFunction: <T>(fn: (...args: any[]) => T) => T);
