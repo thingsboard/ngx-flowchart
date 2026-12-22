@@ -40,6 +40,8 @@ describe('FcModelValidationService', () => {
       error = e;
     }
     expect(error).toBeInstanceOf(ModelvalidationError);
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toBe(`ModelvalidationError: ${message}`);
     expect((error as ModelvalidationError).message).toBe(message);
   });
 

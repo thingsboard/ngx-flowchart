@@ -174,18 +174,8 @@ export interface FcAdjacentList {
   };
 }
 
-class BaseError {
-  constructor(...args: unknown[]) {
-    Error.apply(this, ...args);
-  }
-}
-
-Object.defineProperty(BaseError, 'prototype', new Error());
-
-export class ModelvalidationError extends BaseError {
-  constructor(public message: string) {
-    super();
-  }
+export class ModelvalidationError extends Error {
+  override readonly name = 'ModelvalidationError';
 }
 
 export const fcTopSort = (graph: FcModel): Array<string> | null => {
