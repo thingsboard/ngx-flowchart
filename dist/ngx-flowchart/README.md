@@ -28,12 +28,12 @@ originally written for AngularJS.
 
 This library is **not published to npm**. The `ngx-flowchart` name on the npm
 registry belongs to an unrelated package, so `npm install ngx-flowchart` will
-install different software. Reference a release branch by git ref instead:
+install different software. Reference the archive of a release tag instead:
 
 ```json
 {
   "dependencies": {
-    "ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart.git#release/4.2.0"
+    "ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart/archive/4.2.0.tar.gz"
   }
 }
 ```

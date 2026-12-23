@@ -73,9 +73,9 @@ The same header is stamped as a banner onto the built `fesm2022/ngx-flowchart.mj
 
 ## Releases
 
-Each released version lives on its own `release/x.y.z` branch. Consumers depend
-on the library by pointing a git ref at one of those branches rather than
-installing from npm — see
+Each released version is built onto its own `release/x.y.z` branch and tagged
+`x.y.z`. Consumers install the archive of that tag rather than a package from
+npm — see
 [Installation](projects/ngx-flowchart/README.md#installation) for details and an
 important caveat about the `ngx-flowchart` name on the npm registry.
 

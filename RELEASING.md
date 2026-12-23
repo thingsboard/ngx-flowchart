@@ -1,8 +1,9 @@
 # Releasing
 
-Consumers install the library from `release/x.y.z` branches, which hold only the
-contents of `dist/ngx-flowchart`. Nothing is published to npm, and no checks run
-automatically, so every step below is manual.
+Each version is built onto its own `release/x.y.z` branch, which holds only the contents
+of `dist/ngx-flowchart`, and is marked there with a tag `x.y.z`. Consumers install the
+archive of that tag. Nothing is published to npm, and no checks run automatically, so
+every step below is manual.
 
 The commands assume that `upstream` points at `thingsboard/ngx-flowchart`.
 
@@ -29,7 +30,7 @@ together with the sources. Do not commit `dist/ngx-flowchart-demo`.
 
 Then open a pull request to `master` and merge it.
 
-## 3. Publish the release branch
+## 3. Publish the release branch and tag
 
 Each release branch continues the previous one. Set both versions first:
 
@@ -53,33 +54,30 @@ rsync -a --checksum --delete --exclude=.git --exclude=.gitignore --exclude=.npmi
   dist/ngx-flowchart/ ../ngx-flowchart-release/
 git -C ../ngx-flowchart-release add -A
 git -C ../ngx-flowchart-release commit -m "Release $NEXT"
-git -C ../ngx-flowchart-release push upstream release/$NEXT
+git -C ../ngx-flowchart-release tag -a $NEXT -m "Release $NEXT"
+git -C ../ngx-flowchart-release push --atomic upstream release/$NEXT refs/tags/$NEXT
 git worktree remove ../ngx-flowchart-release
 ```
 
 `--checksum` matters: `4.2.0` and `4.2.1` have the same length, so without it `rsync` can
 take a changed file for an unchanged one.
 
-Do not rewrite a published release branch, because consumer lockfiles point at its
-commits. Release a new version instead.
+The tag must point at the release branch, not at `master`: only the release branch has the
+built package at its root.
+
+Do not move or delete a published tag. Consumer lockfiles store the checksum of its
+archive, so installs would fail. Release a new version instead.
 
 ## 4. Update ThingsBoard
 
-Get the full commit hash of the release:
-
-```bash
-git ls-remote https://github.com/thingsboard/ngx-flowchart.git release/$NEXT
-```
-
-Put it into `ui-ngx/package.json`:
+Point `ui-ngx/package.json` at the tag:
 
 ```json
-"ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart/archive/<commit-hash>.tar.gz"
+"ngx-flowchart": "https://github.com/thingsboard/ngx-flowchart/archive/4.2.1.tar.gz"
 ```
 
-Use the commit hash rather than the branch name: the lockfile stores the checksum of the
-archive, which changes whenever the branch does. The same line works with yarn and pnpm,
-and downloads only the built files instead of cloning the repository.
+The same line works with yarn and pnpm, and downloads only the built files instead of
+cloning the repository.
 
 Run `yarn install` and commit `package.json` together with `yarn.lock`.
 
